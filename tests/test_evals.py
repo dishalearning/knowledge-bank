@@ -1,13 +1,17 @@
-from pathlib import Path
 import tempfile
-from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from pathlib import Path
 
 import pymupdf
 
 from app.enums import QuestionDifficulty, QuestionType
-from app.schemas import BookTocExtraction, ExtractedChapterChunk, ExtractedFigure, Question, QuestionSet, TocChapter
+from app.schemas import (
+    BookTocExtraction,
+    ExtractedChapterChunk,
+    ExtractedFigure,
+    Question,
+    TocChapter,
+)
 from app.services import pdf_parser
 from evals.datasets import (
     build_multi_batch_chapter_fixture,
@@ -46,21 +50,31 @@ def _build_golden_questions() -> list[Question]:
                         f"C. Option gamma {idx}\n"
                         f"D. Option delta {idx}"
                     )
-                    opt_word = {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}[ans_letter]
+                    opt_word = {"A": "alpha", "B": "beta", "C": "gamma", "D": "delta"}[
+                        ans_letter
+                    ]
                     a_text = f"{ans_letter}. Option {opt_word} {idx}"
                 elif q_type == QuestionType.SHORT_ANSWER:
                     q_text = f"Define Snell's law parameter {idx}."
                     a_text = f"Parameter {idx} relates refractive indices via n1 sin(theta1) = n2 sin(theta2)."
                 else:
-                    q_text = f"Derive and explain total internal reflection condition {idx}."
+                    q_text = (
+                        f"Derive and explain total internal reflection condition {idx}."
+                    )
                     a_text = f"When n1 > n2 and incidence exceeds arcsin(n2/n1), refraction ceases ({k})."
-                questions.append(Question(difficulty=diff, type=q_type, question=q_text, answer=a_text))
+                questions.append(
+                    Question(
+                        difficulty=diff, type=q_type, question=q_text, answer=a_text
+                    )
+                )
     return questions
 
 
 class EvalHarnessTests(unittest.TestCase):
     def test_bbox_and_page_range_iou_math(self):
-        self.assertAlmostEqual(bbox_iou([100, 100, 300, 300], [100, 100, 300, 300]), 1.0)
+        self.assertAlmostEqual(
+            bbox_iou([100, 100, 300, 300], [100, 100, 300, 300]), 1.0
+        )
         self.assertAlmostEqual(bbox_iou([0, 0, 100, 100], [200, 200, 300, 300]), 0.0)
         self.assertAlmostEqual(page_range_iou(4, 6, 4, 6), 1.0)
         self.assertAlmostEqual(page_range_iou(1, 3, 4, 6), 0.0)
@@ -97,7 +111,11 @@ class EvalHarnessTests(unittest.TestCase):
         )
         self.assertTrue(toc_ok.passed, toc_ok.checks)
 
-        bad_toc = [TocChapter(title="Chapter 1: Optics and Refraction", start_page=1, end_page=3)]
+        bad_toc = [
+            TocChapter(
+                title="Chapter 1: Optics and Refraction", start_page=1, end_page=3
+            )
+        ]
         toc_bad = grade_toc_extraction("bad_toc", bad_toc, book1.expected_toc)
         self.assertFalse(toc_bad.passed)
 
@@ -110,14 +128,20 @@ class EvalHarnessTests(unittest.TestCase):
             "![Figure 1.1: Refraction](https://s3.example.com/fig_1.png)"
         )
         with pymupdf.open(stream=book1.pdf_bytes, filetype="pdf") as doc:
-            png1 = pdf_parser.crop_figure_png(doc[ch1.figures[0].pdf_page_number - 1], ch1.figures[0].bbox_2d)
+            png1 = pdf_parser.crop_figure_png(
+                doc[ch1.figures[0].pdf_page_number - 1], ch1.figures[0].bbox_2d
+            )
 
         ch_ok = grade_chapter_extraction(
             "golden_chapter",
             golden_ch1_md,
             ch1,
             captured_figures=[
-                {"global_pdf_page": ch1.figures[0].pdf_page_number, "bbox_2d": ch1.figures[0].bbox_2d, "png_bytes": png1}
+                {
+                    "global_pdf_page": ch1.figures[0].pdf_page_number,
+                    "bbox_2d": ch1.figures[0].bbox_2d,
+                    "png_bytes": png1,
+                }
             ],
             raw_chunks=[
                 (
@@ -158,7 +182,11 @@ class EvalHarnessTests(unittest.TestCase):
                 answer="A. Yes",
             )
         ]
-        self.assertFalse(grade_question_set("bad_questions", bad_q, min_total=1, min_per_bucket=0).passed)
+        self.assertFalse(
+            grade_question_set(
+                "bad_questions", bad_q, min_total=1, min_per_bucket=0
+            ).passed
+        )
 
         src_md = "Snell: $n_1 \\sin \\theta_1 = n_2 \\sin \\theta_2$\n![Fig 1.1](https://s3.example.com/fig1.png)"
         good_fig_q = [
@@ -202,10 +230,13 @@ class EvalHarnessTests(unittest.TestCase):
         self.assertFalse(bad_fig_checks["questions_use_latex_equations"].passed)
         self.assertFalse(bad_fig_checks["figure_urls_verbatim_and_wrapped"].passed)
 
-
     def test_bbox_geometry_checks_catch_bad_crops(self):
-        self.assertAlmostEqual(bbox_containment([100, 100, 300, 300], [100, 100, 200, 300]), 0.5)
-        self.assertAlmostEqual(bbox_precision([100, 100, 300, 300], [0, 0, 400, 400]), 0.25)
+        self.assertAlmostEqual(
+            bbox_containment([100, 100, 300, 300], [100, 100, 200, 300]), 0.5
+        )
+        self.assertAlmostEqual(
+            bbox_precision([100, 100, 300, 300], [0, 0, 400, 400]), 0.25
+        )
 
         book1 = build_toc_offset_book_fixture()
         ch1 = book1.expected_chapters[0]
@@ -220,9 +251,21 @@ class EvalHarnessTests(unittest.TestCase):
             c.name: c
             for c in grade_figure_bboxes(
                 [
-                    {"global_pdf_page": 4, "bbox_2d": [800, 750, 920, 950], "png_bytes": blank_png},
-                    {"global_pdf_page": 4, "bbox_2d": [10, 10, 990, 990], "png_bytes": good_png},
-                    {"global_pdf_page": 4, "bbox_2d": [15, 15, 985, 985], "png_bytes": good_png},
+                    {
+                        "global_pdf_page": 4,
+                        "bbox_2d": [800, 750, 920, 950],
+                        "png_bytes": blank_png,
+                    },
+                    {
+                        "global_pdf_page": 4,
+                        "bbox_2d": [10, 10, 990, 990],
+                        "png_bytes": good_png,
+                    },
+                    {
+                        "global_pdf_page": 4,
+                        "bbox_2d": [15, 15, 985, 985],
+                        "png_bytes": good_png,
+                    },
                 ],
                 ch1.figures,
             )
@@ -245,7 +288,13 @@ class EvalHarnessTests(unittest.TestCase):
         oversized_checks = {
             c.name: c
             for c in grade_figure_bboxes(
-                [{"global_pdf_page": 4, "bbox_2d": [50, 50, 950, 950], "png_bytes": good_png}],
+                [
+                    {
+                        "global_pdf_page": 4,
+                        "bbox_2d": [50, 50, 950, 950],
+                        "png_bytes": good_png,
+                    }
+                ],
                 ch1.figures,
             )
         }
@@ -268,7 +317,14 @@ class EvalHarnessTests(unittest.TestCase):
         bad_res = {
             c.name: c
             for c in grade_figure_bboxes(
-                [{"global_pdf_page": 30, "bbox_2d": bad_box, "png_bytes": bad_png, "sliced_edge_words": bad_words}]
+                [
+                    {
+                        "global_pdf_page": 30,
+                        "bbox_2d": bad_box,
+                        "png_bytes": bad_png,
+                        "sliced_edge_words": bad_words,
+                    }
+                ]
             )
         }
         self.assertFalse(bad_res["bbox_no_clipped_edge_text"].passed)
@@ -276,7 +332,14 @@ class EvalHarnessTests(unittest.TestCase):
         clean_res = {
             c.name: c
             for c in grade_figure_bboxes(
-                [{"global_pdf_page": 30, "bbox_2d": clean_box, "png_bytes": clean_png, "sliced_edge_words": clean_words}]
+                [
+                    {
+                        "global_pdf_page": 30,
+                        "bbox_2d": clean_box,
+                        "png_bytes": clean_png,
+                        "sliced_edge_words": clean_words,
+                    }
+                ]
             )
         }
         self.assertTrue(clean_res["bbox_no_clipped_edge_text"].passed)
@@ -325,9 +388,13 @@ class EvalArtifactSavingTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((case_dir / "figures.json").is_file())
             self.assertTrue((case_dir / "figures" / "01_p4.png").is_file())
             self.assertTrue((case_dir / "figures" / "01_p4_overlay.png").is_file())
-            self.assertIn("Snell's law", (case_dir / "chapter.md").read_text(encoding="utf-8"))
+            self.assertIn(
+                "Snell's law", (case_dir / "chapter.md").read_text(encoding="utf-8")
+            )
 
-    async def test_chapter_eval_flags_double_images_and_deduplicates_duplicate_placeholders(self):
+    async def test_chapter_eval_flags_double_images_and_deduplicates_duplicate_placeholders(
+        self,
+    ):
         from tests.test_pdf_parser import _make_fake_genai_client
 
         book1 = build_toc_offset_book_fixture()
@@ -396,9 +463,13 @@ class EvalArtifactSavingTests(unittest.IsolatedAsyncioTestCase):
                 run_judge=False,
                 run_dir=Path(tmpdir),
             )
-            saved_md = (Path(rep.metadata["artifacts_dir"]) / "chapter.md").read_text(encoding="utf-8")
+            saved_md = (Path(rep.metadata["artifacts_dir"]) / "chapter.md").read_text(
+                encoding="utf-8"
+            )
             checks = {c.name: c for c in rep.checks}
-            self.assertEqual(saved_md.count("https://s3.eval.local/chapters/images/fig_1.png"), 1)
+            self.assertEqual(
+                saved_md.count("https://s3.eval.local/chapters/images/fig_1.png"), 1
+            )
             self.assertIn("(Figure 1.1)", saved_md)
             self.assertTrue(checks["no_duplicate_figure_urls"].passed)
             self.assertFalse(checks["chunk_unique_figure_placeholders"].passed)

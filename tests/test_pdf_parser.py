@@ -1,10 +1,11 @@
-from types import SimpleNamespace
 import unittest
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pymupdf
 from fastapi import HTTPException
 from google.genai import types
-import pymupdf
 
 from app.schemas import (
     BookIngestionUsage,
@@ -35,7 +36,11 @@ def _make_sample_pdf_bytes(page_count: int, *, draw_rect: bool = False) -> bytes
             page = doc.new_page()
             page.insert_text((72, 72), f"Page {i + 1}", fontsize=12)
             if draw_rect:
-                page.draw_rect(pymupdf.Rect(100, 120, 300, 260), color=(0, 0, 1), fill=(0.8, 0.9, 1))
+                page.draw_rect(
+                    pymupdf.Rect(100, 120, 300, 260),
+                    color=(0, 0, 1),
+                    fill=(0.8, 0.9, 1),
+                )
         return doc.tobytes()
     finally:
         doc.close()
@@ -189,7 +194,9 @@ class CropFigureTests(unittest.TestCase):
             assert clip30 is not None
             norm30 = _clip_to_norm_bbox(p30, clip30)
             self.assertGreaterEqual(norm30[0], 640)
-            self.assertEqual(_find_sliced_edge_words(p30, [602, 237, 891, 761], clip=clip30), [])
+            self.assertEqual(
+                _find_sliced_edge_words(p30, [602, 237, 891, 761], clip=clip30), []
+            )
 
             # p54 (Fig 2.12 B): Gemini cut off bottom at 292 -> expands to full graph ~344 before caption
             p54 = doc[53]
@@ -206,7 +213,9 @@ class CropFigureTests(unittest.TestCase):
             norm58 = _clip_to_norm_bbox(p58, clip58)
             self.assertLessEqual(norm58[0], 530)
             self.assertGreaterEqual(norm58[2], 633)
-            self.assertEqual(_find_sliced_edge_words(p58, [542, 185, 617, 718], clip=clip58), [])
+            self.assertEqual(
+                _find_sliced_edge_words(p58, [542, 185, 617, 718], clip=clip58), []
+            )
 
 
 class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
@@ -225,7 +234,9 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            chapters = await extract_toc_with_ai(doc, pdf_bytes, client=client)
+            chapters = await extract_toc_with_ai(
+                doc, pdf_bytes, client=cast(Any, client)
+            )
 
         self.assertEqual(len(chapters), 2)
         self.assertEqual(client.uploaded_page_counts, [20])
@@ -244,32 +255,44 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
         )
 
         with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            chapters = await extract_toc_with_ai(doc, pdf_bytes, client=client)
+            chapters = await extract_toc_with_ai(
+                doc, pdf_bytes, client=cast(Any, client)
+            )
 
-        self.assertEqual(chapters, [TocChapter(title="Full Ch 1", start_page=1, end_page=28)])
+        self.assertEqual(
+            chapters, [TocChapter(title="Full Ch 1", start_page=1, end_page=28)]
+        )
         self.assertEqual(client.uploaded_page_counts, [20, 28])
         self.assertEqual(client.deleted_names, ["files/pdf-1", "files/pdf-2"])
 
     async def test_toc_missing_on_short_pdf_raises_422_without_second_upload(self):
         pdf_bytes = _make_sample_pdf_bytes(6)
-        client = _make_fake_genai_client([BookTocExtraction(toc_found=False, chapters=[])])
+        client = _make_fake_genai_client(
+            [BookTocExtraction(toc_found=False, chapters=[])]
+        )
 
-        with pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc:
-            with self.assertRaises(HTTPException) as ctx:
-                await extract_toc_with_ai(doc, pdf_bytes, client=client)
+        with (
+            pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc,
+            self.assertRaises(HTTPException) as ctx,
+        ):
+            await extract_toc_with_ai(doc, pdf_bytes, client=cast(Any, client))
 
         self.assertEqual(ctx.exception.status_code, 422)
         self.assertEqual(client.uploaded_page_counts, [6])
         self.assertEqual(client.deleted_names, ["files/pdf-1"])
 
-    async def test_parse_pdf_with_ai_batches_chapters_crops_figures_and_uploads_to_s3(self):
+    async def test_parse_pdf_with_ai_batches_chapters_crops_figures_and_uploads_to_s3(
+        self,
+    ):
         pdf_bytes = _make_sample_pdf_bytes(13, draw_rect=True)
         # Ch 1 spans pages 2..13 (12 pages -> 2 batches: 10 pages + 2 pages).
         client = _make_fake_genai_client(
             [
                 BookTocExtraction(
                     toc_found=True,
-                    chapters=[TocChapter(title="Chapter 1: Optics", start_page=2, end_page=13)],
+                    chapters=[
+                        TocChapter(title="Chapter 1: Optics", start_page=2, end_page=13)
+                    ],
                 ),
                 ExtractedChapterChunk(
                     content="Snell's law: $n_1 \\sin \\theta_1 = n_2 \\sin \\theta_2$\n\n[[FIGURE:fig_1]]",
@@ -298,14 +321,29 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc,
-            patch("app.services.pdf_parser.s3_service.upload_image_and_get_url", side_effect=fake_s3_upload),
+            patch(
+                "app.services.pdf_parser.s3_service.upload_image_and_get_url",
+                side_effect=fake_s3_upload,
+            ),
             self.assertLogs("app.services.pdf_parser", level="INFO") as logs,
         ):
-            toc, book_map, usage = await parse_pdf_with_ai(pdf_bytes, doc, client=client)
+            toc, book_map, usage = await parse_pdf_with_ai(
+                pdf_bytes, doc, client=cast(Any, client)
+            )
 
         self.assertEqual(client.aio.models.generate_content.await_count, 3)
-        self.assertTrue(any("Gemini tokens for toc-preview.pdf: input=1234" in msg for msg in logs.output))
-        self.assertTrue(any("Gemini tokens for chapter-p2-11.pdf: input=1234" in msg for msg in logs.output))
+        self.assertTrue(
+            any(
+                "Gemini tokens for toc-preview.pdf: input=1234" in msg
+                for msg in logs.output
+            )
+        )
+        self.assertTrue(
+            any(
+                "Gemini tokens for chapter-p2-11.pdf: input=1234" in msg
+                for msg in logs.output
+            )
+        )
         self.assertEqual(
             usage,
             BookIngestionUsage(
@@ -338,7 +376,10 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
         title, content = book_map[0]
         self.assertEqual(title, "Chapter 1: Optics")
         self.assertIn("$n_1 \\sin \\theta_1 = n_2 \\sin \\theta_2$", content)
-        self.assertIn("![Figure 1.1: Refraction](https://s3.example.com/chapters/images/fig_1.png)", content)
+        self.assertIn(
+            "![Figure 1.1: Refraction](https://s3.example.com/chapters/images/fig_1.png)",
+            content,
+        )
         self.assertIn("*Light ray bending at boundary.*", content)
         self.assertIn("Total internal reflection summary.", content)
         self.assertEqual(len(uploaded_pngs), 1)
@@ -359,8 +400,16 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
                 BookTocExtraction(
                     toc_found=True,
                     chapters=[
-                        TocChapter(title="Chapter 1: Orienting Yourself: The Use of Coordinates", start_page=21, end_page=35),
-                        TocChapter(title="Chapter 2: Introduction to Linear Polynomials", start_page=36, end_page=60),
+                        TocChapter(
+                            title="Chapter 1: Orienting Yourself: The Use of Coordinates",
+                            start_page=21,
+                            end_page=35,
+                        ),
+                        TocChapter(
+                            title="Chapter 2: Introduction to Linear Polynomials",
+                            start_page=36,
+                            end_page=60,
+                        ),
                     ],
                 ),
                 ExtractedChapterChunk(
@@ -390,13 +439,24 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc,
-            patch("app.services.pdf_parser.s3_service.upload_image_and_get_url", side_effect=fake_s3_upload),
+            patch(
+                "app.services.pdf_parser.s3_service.upload_image_and_get_url",
+                side_effect=fake_s3_upload,
+            ),
         ):
             validate_pdf(pdf_bytes, doc)
             self.assertEqual(len(doc), 60)
-            toc, book_map, usage = await parse_pdf_with_ai(pdf_bytes, doc, client=client)
+            toc, book_map, usage = await parse_pdf_with_ai(
+                pdf_bytes, doc, client=cast(Any, client)
+            )
 
-        self.assertEqual(toc, [("Chapter 1: Orienting Yourself: The Use of Coordinates", 20), ("Chapter 2: Introduction to Linear Polynomials", 35)])
+        self.assertEqual(
+            toc,
+            [
+                ("Chapter 1: Orienting Yourself: The Use of Coordinates", 20),
+                ("Chapter 2: Introduction to Linear Polynomials", 35),
+            ],
+        )
         self.assertEqual(len(book_map), 2)
         self.assertEqual(sorted(client.uploaded_page_counts), [5, 5, 10, 10, 10, 20])
         self.assertEqual(len(client.deleted_names), 6)
@@ -411,7 +471,9 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
             "[[FIGURE:fig_1]]\n\n"
             "Standard units keep trade fair."
         )
-        figure_md = "![Fig. 1.1: Pan balance](https://example.com/fig1.png)\n*A pan balance.*"
+        figure_md = (
+            "![Fig. 1.1: Pan balance](https://example.com/fig1.png)\n*A pan balance.*"
+        )
         updated, replaced = pdf_parser._replace_figure_placeholder(
             content,
             "[[FIGURE:fig_1]]",

@@ -12,7 +12,9 @@ from app.services.text_utils import repair_latex_control_chars
 BASE = Path(__file__).resolve().parents[2]
 TEMPLATE_FILENAME = "test_template.html"
 
-template = Template((BASE / TEMPLATE_FILENAME).read_text(encoding="utf-8"), autoescape=True)
+template = Template(
+    (BASE / TEMPLATE_FILENAME).read_text(encoding="utf-8"), autoescape=True
+)
 
 
 def _split_mcq_question(text: str) -> tuple[str, list[str]]:
@@ -88,5 +90,6 @@ def generate_pdf_for_test(req: GenerateTestPdfRequest) -> str:
 
     html = render_test_html(req)
     pdf_bytes = HTML(string=html).write_pdf()
+    if pdf_bytes is None:
+        raise RuntimeError("WeasyPrint returned empty PDF bytes")
     return upload_pdf_and_get_url(pdf_bytes)
-    

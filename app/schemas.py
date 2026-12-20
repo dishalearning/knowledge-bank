@@ -1,15 +1,13 @@
-from typing import Any, Generic, TypeVar
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.enums import QuestionDifficulty, QuestionType
 
-### base 
-
-T = TypeVar("T")
+### base
 
 
-class GlobalResponse(BaseModel, Generic[T]):
+class GlobalResponse[T](BaseModel):
     success: bool = True
     data: T | None = None
     error: Any = None
@@ -25,15 +23,17 @@ class TokenUsage(BaseModel):
 
 ### books
 
+
 class GetBooksRequest(BaseModel):
     page: int = 1
     size: int = 10
     subject: str | None = None
     grade: int | None = None
-    
+
+
 class BookOut(TokenUsage):
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: int
     name: str
     subject: str | None = None
@@ -88,27 +88,32 @@ class ExtractedFigure(BaseModel):
 class ExtractedChapterChunk(BaseModel):
     content: str
     figures: list[ExtractedFigure]
-    
-    
+
+
 ### chapters
+
 
 class GetChaptersRequest(BaseModel):
     book_id: int | None = None
-    
+
+
 class ChapterOut(TokenUsage):
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: int
     name: str
-    
+
+
 ### questions
+
 
 class Question(BaseModel):
     difficulty: QuestionDifficulty
     type: QuestionType
     question: str
-    answer: str 
-    
+    answer: str
+
+
 class QuestionSet(BaseModel):
     questions: list[Question]
 
@@ -119,7 +124,8 @@ class GenerateQuestionsRequest(BaseModel):
 
 class GenerateQuestionsResponse(QuestionSet, TokenUsage):
     response_time_ms: int
-    
+
+
 class QuestionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

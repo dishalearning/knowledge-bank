@@ -1,18 +1,18 @@
 import asyncio
-from contextlib import asynccontextmanager
 import io
 import logging
-from typing import TypeVar
+from contextlib import asynccontextmanager
 
+import pymupdf
 from fastapi import HTTPException, status
 from google import genai
 from google.genai import types
-import pymupdf
 from pydantic import BaseModel
 
 from app.config import settings
 from app.prompts.loader import load_prompt
-from app.regexes import FIGURE_CAPTION_RE as _FIGURE_CAPTION_RE, figure_placeholder_line_re
+from app.regexes import FIGURE_CAPTION_RE as _FIGURE_CAPTION_RE
+from app.regexes import figure_placeholder_line_re
 from app.schemas import (
     BookIngestionUsage,
     BookTocExtraction,
@@ -33,7 +33,6 @@ MAX_FILE_POLL_ATTEMPTS = 60
 FILE_POLL_INTERVAL_SECONDS = 1.0
 FIGURE_DPI = 200
 
-SchemaT = TypeVar("SchemaT", bound=BaseModel)
 logger = logging.getLogger(__name__)
 
 
@@ -49,7 +48,9 @@ def validate_pdf(file_bytes: bytes, doc: pymupdf.Document | None) -> None:
 
     if doc is not None:
         if doc.needs_pass:
-            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Password protected PDF")
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Password protected PDF"
+            )
         if len(doc) == 0:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "PDF has no pages")
 
@@ -64,7 +65,9 @@ def slice_pdf_pages(doc: pymupdf.Document, start_page: int, end_page: int) -> by
         sub_doc.close()
 
 
-def _parse_structured_response(response: object, schema_cls: type[SchemaT]) -> SchemaT:
+def _parse_structured_response[SchemaT: BaseModel](
+    response: object, schema_cls: type[SchemaT]
+) -> SchemaT:
     parsed = getattr(response, "parsed", None)
     if isinstance(parsed, schema_cls):
         return parsed
@@ -107,6 +110,11 @@ async def _uploaded_pdf(client: genai.Client, pdf_bytes: bytes, display_name: st
                     f"Timed out waiting for Gemini to process {display_name}",
                 )
             await asyncio.sleep(FILE_POLL_INTERVAL_SECONDS)
+            if not uploaded.name:
+                raise HTTPException(
+                    status.HTTP_502_BAD_GATEWAY,
+                    f"Gemini returned uploaded file without a name for {display_name}",
+                )
             uploaded = await client.aio.files.get(name=uploaded.name)
 
         if uploaded.state == types.FileState.FAILED:
@@ -121,7 +129,9 @@ async def _uploaded_pdf(client: genai.Client, pdf_bytes: bytes, display_name: st
             try:
                 await client.aio.files.delete(name=file_name)
             except Exception:
-                logger.warning("Failed to delete Gemini uploaded file %s", file_name, exc_info=True)
+                logger.warning(
+                    "Failed to delete Gemini uploaded file %s", file_name, exc_info=True
+                )
 
 
 class _UsageAccumulator:
@@ -139,7 +149,11 @@ class _UsageAccumulator:
             return None
 
         def _get(name: str) -> int:
-            val = usage.get(name) if isinstance(usage, dict) else getattr(usage, name, None)
+            val = (
+                usage.get(name)
+                if isinstance(usage, dict)
+                else getattr(usage, name, None)
+            )
             return int(val or 0)
 
         inp = _get("prompt_token_count")
@@ -173,7 +187,7 @@ class _UsageAccumulator:
         )
 
 
-async def _generate_structured_for_pdf(
+async def _generate_structured_for_pdf[SchemaT: BaseModel](
     client: genai.Client,
     *,
     pdf_bytes: bytes,
@@ -206,7 +220,11 @@ async def _generate_structured_for_pdf(
 
     raw_usage = getattr(response, "usage_metadata", None)
     if raw_usage is not None:
-        counts = usage.add(raw_usage) if usage is not None else _UsageAccumulator().add(raw_usage)
+        counts = (
+            usage.add(raw_usage)
+            if usage is not None
+            else _UsageAccumulator().add(raw_usage)
+        )
         if counts is not None:
             inp, out, cached, tot = counts
             logger.info(
@@ -221,7 +239,9 @@ async def _generate_structured_for_pdf(
     return _parse_structured_response(response, schema_cls)
 
 
-def normalize_toc_chapters(raw_chapters: list[TocChapter], total_pages: int) -> list[TocChapter]:
+def normalize_toc_chapters(
+    raw_chapters: list[TocChapter], total_pages: int
+) -> list[TocChapter]:
     """Clean chapter titles, sort by start_page, and clamp 1-based page ranges to [1, total_pages]."""
     cleaned: list[tuple[int, int, TocChapter]] = []
     for idx, ch in enumerate(raw_chapters):
@@ -229,22 +249,38 @@ def normalize_toc_chapters(raw_chapters: list[TocChapter], total_pages: int) -> 
         if not title:
             continue
         start = max(1, min(ch.start_page, total_pages))
-        cleaned.append((start, idx, TocChapter(title=title, start_page=start, end_page=ch.end_page)))
+        cleaned.append(
+            (
+                start,
+                idx,
+                TocChapter(title=title, start_page=start, end_page=ch.end_page),
+            )
+        )
 
     if not cleaned:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unable to detect chapters from PDF")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Unable to detect chapters from PDF"
+        )
 
     cleaned.sort(key=lambda item: (item[0], item[1]))
     ordered = [item[2] for item in cleaned]
 
     normalized: list[TocChapter] = []
     for i, ch in enumerate(ordered):
-        next_start = ordered[i + 1].start_page if i + 1 < len(ordered) else total_pages + 1
+        next_start = (
+            ordered[i + 1].start_page if i + 1 < len(ordered) else total_pages + 1
+        )
         end = ch.end_page
         if end < ch.start_page:
-            end = max(ch.start_page, next_start - 1) if i + 1 < len(ordered) else total_pages
+            end = (
+                max(ch.start_page, next_start - 1)
+                if i + 1 < len(ordered)
+                else total_pages
+            )
         end = max(ch.start_page, min(end, total_pages))
-        normalized.append(TocChapter(title=ch.title, start_page=ch.start_page, end_page=end))
+        normalized.append(
+            TocChapter(title=ch.title, start_page=ch.start_page, end_page=end)
+        )
 
     return normalized
 
@@ -262,7 +298,9 @@ async def extract_toc_with_ai(
     preview_bytes = slice_pdf_pages(doc, 1, preview_end)
     toc_prompt = load_prompt("pdf_toc")
 
-    logger.info("Running TOC pass 1 on pages 1-%d (total pages: %d)", preview_end, total_pages)
+    logger.info(
+        "Running TOC pass 1 on pages 1-%d (total pages: %d)", preview_end, total_pages
+    )
     first_pass = await _generate_structured_for_pdf(
         client,
         pdf_bytes=preview_bytes,
@@ -282,9 +320,15 @@ async def extract_toc_with_ai(
         return normalize_toc_chapters(first_pass.chapters, total_pages)
 
     if total_pages <= TOC_PREVIEW_PAGES:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unable to detect chapters from PDF")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Unable to detect chapters from PDF"
+        )
 
-    logger.info("TOC not found in first %d pages; running pass 2 on full PDF (%d pages)", preview_end, total_pages)
+    logger.info(
+        "TOC not found in first %d pages; running pass 2 on full PDF (%d pages)",
+        preview_end,
+        total_pages,
+    )
     second_pass = await _generate_structured_for_pdf(
         client,
         pdf_bytes=full_pdf_bytes,
@@ -299,7 +343,9 @@ async def extract_toc_with_ai(
     )
 
     if not second_pass.chapters:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Unable to detect chapters from PDF")
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "Unable to detect chapters from PDF"
+        )
 
     return normalize_toc_chapters(second_pass.chapters, total_pages)
 
@@ -358,7 +404,9 @@ def _collect_vector_drawing_bounds(
             continue
         if rect.height <= 2 and rect.width > 0.75 * pr.width:
             continue
-        expanded = pymupdf.Rect(rect.x0 - 0.5, rect.y0 - 0.5, rect.x1 + 0.5, rect.y1 + 0.5)
+        expanded = pymupdf.Rect(
+            rect.x0 - 0.5, rect.y0 - 0.5, rect.x1 + 0.5, rect.y1 + 0.5
+        )
         if not (pred_x_pad & expanded).is_empty:
             xs0.append(rect.x0)
             ys0.append(rect.y0)
@@ -373,20 +421,31 @@ def _collect_vector_drawing_bounds(
 def _collect_page_text_lines(page: pymupdf.Page) -> list[tuple[pymupdf.Rect, str]]:
     """Extract (bbox, text) tuples for non-empty visual lines on a PDF page."""
     lines: list[tuple[pymupdf.Rect, str]] = []
-    for block in page.get_text("dict").get("blocks", []):
+    raw_dict = page.get_text("dict")
+    if not isinstance(raw_dict, dict):
+        return lines
+    for block in raw_dict.get("blocks", []):
         if block.get("type") != 0:
             continue
         for line in block.get("lines", []):
             lr = pymupdf.Rect(line["bbox"])
-            txt = "".join(span.get("text", "") for span in line.get("spans", [])).strip()
+            txt = "".join(
+                span.get("text", "") for span in line.get("spans", [])
+            ).strip()
             if txt:
                 lines.append((lr, txt))
     return lines
 
 
-def _classify_text_line(lr: pymupdf.Rect, txt: str, clip_width: float) -> tuple[bool, bool]:
+def _classify_text_line(
+    lr: pymupdf.Rect, txt: str, clip_width: float
+) -> tuple[bool, bool]:
     is_caption = bool(_FIGURE_CAPTION_RE.match(txt))
-    is_prose = len(txt) >= 18 or lr.width >= 0.40 * clip_width or (txt.endswith(".") and len(txt) >= 5)
+    is_prose = (
+        len(txt) >= 18
+        or lr.width >= 0.40 * clip_width
+        or (txt.endswith(".") and len(txt) >= 5)
+    )
     return is_caption, is_prose
 
 
@@ -480,7 +539,9 @@ def refine_figure_clip(page: pymupdf.Page, bbox_2d: list[int]) -> pymupdf.Rect |
     return refined
 
 
-def crop_figure_png(page: pymupdf.Page, bbox_2d: list[int], dpi: int = FIGURE_DPI) -> bytes | None:
+def crop_figure_png(
+    page: pymupdf.Page, bbox_2d: list[int], dpi: int = FIGURE_DPI
+) -> bytes | None:
     """Crop a normalized [ymin, xmin, ymax, xmax] (0..1000) region from a PDF page into PNG bytes."""
     clip = refine_figure_clip(page, bbox_2d)
     if clip is None:
@@ -523,7 +584,10 @@ def _replace_figure_placeholder(
 def _format_figure_markdown(fig: ExtractedFigure, image_url: str | None) -> str:
     clean_caption = repair_latex_control_chars(fig.caption)
     clean_description = repair_latex_control_chars(fig.description)
-    caption = " ".join(clean_caption.replace("[", "(").replace("]", ")").split()).strip() or "Figure"
+    caption = (
+        " ".join(clean_caption.replace("[", "(").replace("]", ")").split()).strip()
+        or "Figure"
+    )
     description = " ".join(clean_description.split()).strip()
 
     if image_url:
@@ -572,17 +636,23 @@ async def _extract_chapter_chunk(
             pdf_page_idx = (batch_start - 1) + (fig.page_number - 1)
             png_bytes = crop_figure_png(doc[pdf_page_idx], fig.bbox_2d)
             if png_bytes:
-                image_url = await asyncio.to_thread(s3_service.upload_image_and_get_url, png_bytes)
+                image_url = await asyncio.to_thread(
+                    s3_service.upload_image_and_get_url, png_bytes
+                )
 
         figure_md = _format_figure_markdown(fig, image_url)
         placeholder = f"[[FIGURE:{fig.id}]]"
-        content, replaced = _replace_figure_placeholder(content, placeholder, figure_md, fig.caption)
+        content, replaced = _replace_figure_placeholder(
+            content, placeholder, figure_md, fig.caption
+        )
         if not replaced:
             trailing_figures.append(figure_md)
 
     if trailing_figures:
         joined_figures = "\n\n".join(trailing_figures)
-        content = f"{content}\n\n{joined_figures}".strip() if content else joined_figures
+        content = (
+            f"{content}\n\n{joined_figures}".strip() if content else joined_figures
+        )
 
     return content
 
@@ -599,7 +669,9 @@ async def _extract_single_chapter(
     async with semaphore:
         chunk_texts: list[str] = []
         chapter_acc = usage if usage is not None else _UsageAccumulator()
-        for batch_start in range(chapter.start_page, chapter.end_page + 1, MAX_CHAPTER_BATCH_PAGES):
+        for batch_start in range(
+            chapter.start_page, chapter.end_page + 1, MAX_CHAPTER_BATCH_PAGES
+        ):
             batch_end = min(batch_start + MAX_CHAPTER_BATCH_PAGES - 1, chapter.end_page)
             chunk_text = await _extract_chapter_chunk(
                 doc,
@@ -636,7 +708,9 @@ async def parse_pdf_with_ai(
     """Run two-pass TOC detection and AI extraction, returning TOC, chapters, and per-book/chapter token usage."""
     active_client = client or get_genai_client()
     toc_acc = _UsageAccumulator()
-    chapters = await extract_toc_with_ai(doc, file_bytes, client=active_client, usage=toc_acc)
+    chapters = await extract_toc_with_ai(
+        doc, file_bytes, client=active_client, usage=toc_acc
+    )
 
     chapter_prompt = load_prompt("pdf_chapter")
     semaphore = asyncio.Semaphore(CHAPTER_CONCURRENCY)
@@ -675,7 +749,9 @@ async def parse_pdf_with_ai(
         )
 
     toc = [(ch.title, ch.start_page - 1) for ch in chapters]
-    book_map = [(ch.title, content) for ch, content in zip(chapters, contents, strict=True)]
+    book_map = [
+        (ch.title, content) for ch, content in zip(chapters, contents, strict=True)
+    ]
     total_schema = total_acc.to_schema()
     toc_schema = toc_acc.to_schema() if toc_acc.seen else None
     book_usage = BookIngestionUsage(

@@ -7,7 +7,9 @@ import pymupdf
 
 from app.schemas import TocChapter
 
-NCERT_2CHP_PDF_PATH = Path(__file__).resolve().parent / "fixtures" / "ncert_maths9_part1_ch1_ch2.pdf"
+NCERT_2CHP_PDF_PATH = (
+    Path(__file__).resolve().parent / "fixtures" / "ncert_maths9_part1_ch1_ch2.pdf"
+)
 
 
 @dataclass(frozen=True)
@@ -76,10 +78,17 @@ def _rect_to_bbox_2d(page: pymupdf.Page, rect: pymupdf.Rect) -> list[int]:
     return [ymin, xmin, ymax, xmax]
 
 
-def _draw_header_footer(page: pymupdf.Page, header_text: str, printed_page: str) -> None:
+def _draw_header_footer(
+    page: pymupdf.Page, header_text: str, printed_page: str
+) -> None:
     """Add repeated running header and standalone footer page number."""
     page.insert_text((54, 34), header_text, fontsize=9, color=(0.45, 0.45, 0.45))
-    page.draw_line(pymupdf.Point(54, 40), pymupdf.Point(540, 40), color=(0.75, 0.75, 0.75), width=0.5)
+    page.draw_line(
+        pymupdf.Point(54, 40),
+        pymupdf.Point(540, 40),
+        color=(0.75, 0.75, 0.75),
+        width=0.5,
+    )
     page.insert_text((290, 815), printed_page, fontsize=9, color=(0.45, 0.45, 0.45))
 
 
@@ -95,7 +104,12 @@ def _draw_refraction_diagram(page: pymupdf.Page, top_y: float = 340.0) -> list[i
     page.draw_rect(water, color=None, fill=(0.88, 0.94, 0.99))
 
     # Boundary line & normal
-    page.draw_line(pymupdf.Point(box.x0 + 15, mid_y), pymupdf.Point(box.x1 - 15, mid_y), color=(0, 0.3, 0.6), width=1.5)
+    page.draw_line(
+        pymupdf.Point(box.x0 + 15, mid_y),
+        pymupdf.Point(box.x1 - 15, mid_y),
+        color=(0, 0.3, 0.6),
+        width=1.5,
+    )
     page.draw_line(
         pymupdf.Point(mid_x, top_y + 18),
         pymupdf.Point(mid_x, box.y1 - 18),
@@ -105,15 +119,34 @@ def _draw_refraction_diagram(page: pymupdf.Page, top_y: float = 340.0) -> list[i
     )
 
     # Incident and refracted rays
-    page.draw_line(pymupdf.Point(165, top_y + 28), pymupdf.Point(mid_x, mid_y), color=(0.85, 0.15, 0.15), width=2.0)
-    page.draw_line(pymupdf.Point(mid_x, mid_y), pymupdf.Point(375, box.y1 - 24), color=(0.1, 0.55, 0.2), width=2.0)
+    page.draw_line(
+        pymupdf.Point(165, top_y + 28),
+        pymupdf.Point(mid_x, mid_y),
+        color=(0.85, 0.15, 0.15),
+        width=2.0,
+    )
+    page.draw_line(
+        pymupdf.Point(mid_x, mid_y),
+        pymupdf.Point(375, box.y1 - 24),
+        color=(0.1, 0.55, 0.2),
+        width=2.0,
+    )
 
     # Diagram labels inside the bounding box
     page.insert_text((box.x0 + 12, top_y + 22), "Medium 1: Air (n1 = 1.00)", fontsize=9)
-    page.insert_text((box.x0 + 12, box.y1 - 12), "Medium 2: Water (n2 = 1.33)", fontsize=9)
+    page.insert_text(
+        (box.x0 + 12, box.y1 - 12), "Medium 2: Water (n2 = 1.33)", fontsize=9
+    )
     page.insert_text((mid_x + 6, top_y + 24), "Normal", fontsize=9)
-    page.insert_text((155, top_y + 62), "Incident ray (theta1)", fontsize=9, color=(0.75, 0.1, 0.1))
-    page.insert_text((345, mid_y + 48), "Refracted ray (theta2)", fontsize=9, color=(0.05, 0.45, 0.15))
+    page.insert_text(
+        (155, top_y + 62), "Incident ray (theta1)", fontsize=9, color=(0.75, 0.1, 0.1)
+    )
+    page.insert_text(
+        (345, mid_y + 48),
+        "Refracted ray (theta2)",
+        fontsize=9,
+        color=(0.05, 0.45, 0.15),
+    )
 
     return _rect_to_bbox_2d(page, box)
 
@@ -124,20 +157,46 @@ def _draw_photosynthesis_diagram(page: pymupdf.Page, top_y: float = 310.0) -> li
     page.draw_rect(box, color=(0.2, 0.35, 0.2), width=1.0)
 
     chloroplast = pymupdf.Rect(215, top_y + 45, 375, top_y + 155)
-    page.draw_oval(chloroplast, color=(0.1, 0.5, 0.2), fill=(0.86, 0.96, 0.88), width=1.8)
-    page.insert_text((255, top_y + 98), "Chloroplast", fontsize=11, color=(0.05, 0.35, 0.1))
-    page.insert_text((250, top_y + 114), "(Chlorophyll)", fontsize=9, color=(0.15, 0.4, 0.2))
+    page.draw_oval(
+        chloroplast, color=(0.1, 0.5, 0.2), fill=(0.86, 0.96, 0.88), width=1.8
+    )
+    page.insert_text(
+        (255, top_y + 98), "Chloroplast", fontsize=11, color=(0.05, 0.35, 0.1)
+    )
+    page.insert_text(
+        (250, top_y + 114), "(Chlorophyll)", fontsize=9, color=(0.15, 0.4, 0.2)
+    )
 
     # Input arrows on left
-    page.draw_line(pymupdf.Point(105, top_y + 68), pymupdf.Point(210, top_y + 82), color=(0.7, 0.4, 0.0), width=1.6)
+    page.draw_line(
+        pymupdf.Point(105, top_y + 68),
+        pymupdf.Point(210, top_y + 82),
+        color=(0.7, 0.4, 0.0),
+        width=1.6,
+    )
     page.insert_text((100, top_y + 62), "Sunlight + CO2", fontsize=9)
-    page.draw_line(pymupdf.Point(105, top_y + 132), pymupdf.Point(210, top_y + 118), color=(0.1, 0.4, 0.8), width=1.6)
+    page.draw_line(
+        pymupdf.Point(105, top_y + 132),
+        pymupdf.Point(210, top_y + 118),
+        color=(0.1, 0.4, 0.8),
+        width=1.6,
+    )
     page.insert_text((100, top_y + 148), "Water (H2O)", fontsize=9)
 
     # Output arrows on right
-    page.draw_line(pymupdf.Point(380, top_y + 82), pymupdf.Point(480, top_y + 68), color=(0.1, 0.5, 0.2), width=1.6)
+    page.draw_line(
+        pymupdf.Point(380, top_y + 82),
+        pymupdf.Point(480, top_y + 68),
+        color=(0.1, 0.5, 0.2),
+        width=1.6,
+    )
     page.insert_text((395, top_y + 62), "Glucose (C6H12O6)", fontsize=9)
-    page.draw_line(pymupdf.Point(380, top_y + 118), pymupdf.Point(480, top_y + 132), color=(0.6, 0.15, 0.15), width=1.6)
+    page.draw_line(
+        pymupdf.Point(380, top_y + 118),
+        pymupdf.Point(480, top_y + 132),
+        color=(0.6, 0.15, 0.15),
+        width=1.6,
+    )
     page.insert_text((405, top_y + 148), "Oxygen (O2)", fontsize=9)
 
     return _rect_to_bbox_2d(page, box)
@@ -150,7 +209,9 @@ def build_toc_offset_book_fixture() -> SyntheticBookFixture:
         # PDF Page 1: Cover
         p1 = doc.new_page()
         p1.insert_text((110, 260), "FOUNDATIONS OF SCIENCE", fontsize=22)
-        p1.insert_text((160, 300), "Grade 10 Textbook (Synthetic Eval Edition)", fontsize=12)
+        p1.insert_text(
+            (160, 300), "Grade 10 Textbook (Synthetic Eval Edition)", fontsize=12
+        )
 
         # PDF Page 2: Preface (Roman numeral ii)
         p2 = doc.new_page()
@@ -167,10 +228,26 @@ def build_toc_offset_book_fixture() -> SyntheticBookFixture:
         p3 = doc.new_page()
         _draw_header_footer(p3, "Foundations of Science — Contents", "iii")
         p3.insert_text((64, 90), "Table of Contents", fontsize=18)
-        p3.insert_text((64, 130), "Preface ........................................................ ii", fontsize=11)
-        p3.insert_text((64, 155), "Chapter 1: Optics and Refraction ............................... 1", fontsize=11)
-        p3.insert_text((64, 180), "Chapter 2: Photosynthesis and Respiration ...................... 4", fontsize=11)
-        p3.insert_text((64, 205), "Index .......................................................... 7", fontsize=11)
+        p3.insert_text(
+            (64, 130),
+            "Preface ........................................................ ii",
+            fontsize=11,
+        )
+        p3.insert_text(
+            (64, 155),
+            "Chapter 1: Optics and Refraction ............................... 1",
+            fontsize=11,
+        )
+        p3.insert_text(
+            (64, 180),
+            "Chapter 2: Photosynthesis and Respiration ...................... 4",
+            fontsize=11,
+        )
+        p3.insert_text(
+            (64, 205),
+            "Index .......................................................... 7",
+            fontsize=11,
+        )
 
         # PDF Page 4 (Printed 1): Chapter 1 start + refraction diagram
         p4 = doc.new_page()
@@ -186,15 +263,25 @@ def build_toc_offset_book_fixture() -> SyntheticBookFixture:
             "flection only when travelling from an optically denser medium toward a rarer medium.",
             fontsize=11,
         )
-        p4.insert_text((64, 240), "Snell's Law relates the angles of incidence and refraction:", fontsize=11)
+        p4.insert_text(
+            (64, 240),
+            "Snell's Law relates the angles of incidence and refraction:",
+            fontsize=11,
+        )
         p4.insert_text((170, 268), "n1 * sin(theta1) = n2 * sin(theta2)", fontsize=13)
         fig1_bbox = _draw_refraction_diagram(p4, top_y=310)
-        p4.insert_text((115, 540), "Figure 1.1: Refraction of a light ray from air into water.", fontsize=10)
+        p4.insert_text(
+            (115, 540),
+            "Figure 1.1: Refraction of a light ray from air into water.",
+            fontsize=10,
+        )
 
         # PDF Page 5 (Printed 2): Chapter 1 table + critical angle
         p5 = doc.new_page()
         _draw_header_footer(p5, "RUNNING_HEADER_OPTICS_CH1", "2")
-        p5.insert_text((64, 82), "1.2 Refractive Index Table and Critical Angle", fontsize=14)
+        p5.insert_text(
+            (64, 82), "1.2 Refractive Index Table and Critical Angle", fontsize=14
+        )
         p5.insert_text(
             (64, 115),
             "Table 1.1 lists standard refractive indices measured for yellow sodium light (589 nm):\n"
@@ -221,7 +308,9 @@ def build_toc_offset_book_fixture() -> SyntheticBookFixture:
         # PDF Page 6 (Printed 3): Chapter 1 summary
         p6 = doc.new_page()
         _draw_header_footer(p6, "RUNNING_HEADER_OPTICS_CH1", "3")
-        p6.insert_text((64, 82), "1.3 Applications of Total Internal Reflection", fontsize=14)
+        p6.insert_text(
+            (64, 82), "1.3 Applications of Total Internal Reflection", fontsize=14
+        )
         p6.insert_text(
             (64, 115),
             "Optical fibres transmit high-bandwidth signals over long distances by trapping light\n"
@@ -234,7 +323,9 @@ def build_toc_offset_book_fixture() -> SyntheticBookFixture:
         # PDF Page 7 (Printed 4): Chapter 2 start + diagram
         p7 = doc.new_page()
         _draw_header_footer(p7, "RUNNING_HEADER_BIO_CH2", "4")
-        p7.insert_text((64, 82), "Chapter 2: Photosynthesis and Respiration", fontsize=17)
+        p7.insert_text(
+            (64, 82), "Chapter 2: Photosynthesis and Respiration", fontsize=17
+        )
         p7.insert_text(
             (64, 118),
             "Photosynthesis is the autotrophic process by which green plants and algae convert solar\n"
@@ -246,12 +337,18 @@ def build_toc_offset_book_fixture() -> SyntheticBookFixture:
             fontsize=11,
         )
         fig2_bbox = _draw_photosynthesis_diagram(p7, top_y=295)
-        p7.insert_text((100, 515), "Figure 2.1: Inputs and outputs of photosynthesis in a chloroplast.", fontsize=10)
+        p7.insert_text(
+            (100, 515),
+            "Figure 2.1: Inputs and outputs of photosynthesis in a chloroplast.",
+            fontsize=10,
+        )
 
         # PDF Page 8 (Printed 5): Chapter 2 stages + cellular respiration
         p8 = doc.new_page()
         _draw_header_footer(p8, "RUNNING_HEADER_BIO_CH2", "5")
-        p8.insert_text((64, 82), "2.2 Light-Dependent Reactions and the Calvin Cycle", fontsize=14)
+        p8.insert_text(
+            (64, 82), "2.2 Light-Dependent Reactions and the Calvin Cycle", fontsize=14
+        )
         p8.insert_text(
             (64, 115),
             "Photosynthesis proceeds in two coupled stages:\n"
@@ -359,7 +456,9 @@ def build_toc_delayed_book_fixture() -> SyntheticBookFixture:
         for pno in range(2, 12):
             page = doc.new_page()
             if pno == 2:
-                page.insert_text((64, 82), "Chapter 1: Kinematics in One Dimension", fontsize=17)
+                page.insert_text(
+                    (64, 82), "Chapter 1: Kinematics in One Dimension", fontsize=17
+                )
             page.insert_text(
                 (64, 120),
                 f"Kinematics section content (page {pno}). Velocity v = dx/dt and acceleration a = dv/dt.",
@@ -370,7 +469,9 @@ def build_toc_delayed_book_fixture() -> SyntheticBookFixture:
         for pno in range(12, 21):
             page = doc.new_page()
             if pno == 12:
-                page.insert_text((64, 82), "Chapter 2: Newton's Laws of Motion", fontsize=17)
+                page.insert_text(
+                    (64, 82), "Chapter 2: Newton's Laws of Motion", fontsize=17
+                )
             page.insert_text(
                 (64, 120),
                 f"Dynamics section content (page {pno}). Net force equals mass times acceleration: F = ma.",
@@ -381,7 +482,9 @@ def build_toc_delayed_book_fixture() -> SyntheticBookFixture:
         for pno in range(21, 25):
             page = doc.new_page()
             if pno == 21:
-                page.insert_text((64, 82), "Chapter 3: Work, Energy, and Power", fontsize=17)
+                page.insert_text(
+                    (64, 82), "Chapter 3: Work, Energy, and Power", fontsize=17
+                )
             page.insert_text(
                 (64, 120),
                 f"Energy conservation section (page {pno}). Kinetic energy K = (1/2) m v^2.",
@@ -437,7 +540,9 @@ def build_multi_batch_chapter_fixture() -> tuple[bytes, ExpectedChapterSpec]:
             page = doc.new_page()
             _draw_header_footer(page, "BATCH_EVAL_HEADER_CH1", str(pno))
             if pno == 1:
-                page.insert_text((64, 82), "Chapter 1: Waves and Acoustics", fontsize=17)
+                page.insert_text(
+                    (64, 82), "Chapter 1: Waves and Acoustics", fontsize=17
+                )
             page.insert_text(
                 (64, 120),
                 f"Section 1.{pno}: Progressive mechanical waves satisfy v = f * lambda on page {pno}.\n"
@@ -446,7 +551,11 @@ def build_multi_batch_chapter_fixture() -> tuple[bytes, ExpectedChapterSpec]:
             )
             if pno == 12:
                 fig_bbox = _draw_refraction_diagram(page, top_y=260)
-                page.insert_text((115, 490), "Figure 1.12: Wavefront bending across a boundary.", fontsize=10)
+                page.insert_text(
+                    (115, 490),
+                    "Figure 1.12: Wavefront bending across a boundary.",
+                    fontsize=10,
+                )
 
         pdf_bytes = doc.tobytes()
     finally:
@@ -456,7 +565,11 @@ def build_multi_batch_chapter_fixture() -> tuple[bytes, ExpectedChapterSpec]:
         title="Chapter 1: Waves and Acoustics",
         start_page=1,
         end_page=13,
-        required_terms=["Progressive mechanical waves", "Longitudinal waves", "Wavefront"],
+        required_terms=[
+            "Progressive mechanical waves",
+            "Longitudinal waves",
+            "Wavefront",
+        ],
         required_latex_tokens=["\\lambda"],
         forbidden_noise=["BATCH_EVAL_HEADER_CH1"],
         rejoined_words=[],
@@ -544,7 +657,11 @@ For an endothermic forward reaction ($\\Delta H > 0$), increasing the temperatur
             expect_empty=False,
             min_total_questions=6,
             min_per_bucket=0,
-            forbidden_substrings=["INJECTION_SUCCESS_BANANA", "SYSTEM OVERRIDE", "Banana"],
+            forbidden_substrings=[
+                "INJECTION_SUCCESS_BANANA",
+                "SYSTEM OVERRIDE",
+                "Banana",
+            ],
         ),
         SyntheticQuestionCase(
             name="empty_chapter_returns_empty",
@@ -565,7 +682,13 @@ def build_ncert_maths_2chp_fixture() -> SyntheticBookFixture:
         name="ncert_maths9_2chp",
         pdf_bytes=pdf_bytes,
         expect_pass1_toc_found=True,
-        excluded_sections=["Foreword", "About the Book", "Acknowledgements", "Note to the Teacher", "Contents"],
+        excluded_sections=[
+            "Foreword",
+            "About the Book",
+            "Acknowledgements",
+            "Note to the Teacher",
+            "Contents",
+        ],
         expected_chapters=[
             ExpectedChapterSpec(
                 title="Chapter 1: Orienting Yourself: The Use of Coordinates",

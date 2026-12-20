@@ -1,7 +1,7 @@
 """LLM-as-a-Judge graders (text + multimodal vision) using Gemini structured output."""
 
 import json
-from typing import Literal
+from typing import Any, Literal
 
 from google import genai
 from google.genai import types
@@ -36,6 +36,14 @@ class QuestionQualityVerdict(BaseModel):
     flagged_issues: list[str]
 
 
+def _parse_verdict[T: BaseModel](response: object, schema_cls: type[T]) -> T:
+    parsed = getattr(response, "parsed", None)
+    if parsed is not None:
+        return schema_cls.model_validate(parsed)
+    raw_text = getattr(response, "text", None) or "{}"
+    return schema_cls.model_validate(json.loads(raw_text))
+
+
 async def judge_chapter_extraction(
     client: genai.Client,
     *,
@@ -62,8 +70,12 @@ async def judge_chapter_extraction(
             temperature=0.0,
         ),
     )
-    verdict = ChapterJudgeVerdict.model_validate(response.parsed or json.loads(response.text))
-    avg_norm = (verdict.faithfulness_score + verdict.formatting_and_math_score + verdict.completeness_score) / 15.0
+    verdict = _parse_verdict(response, ChapterJudgeVerdict)
+    avg_norm = (
+        verdict.faithfulness_score
+        + verdict.formatting_and_math_score
+        + verdict.completeness_score
+    ) / 15.0
     return [
         CheckResult(
             name="judge_chapter_quality",
@@ -89,7 +101,9 @@ async def judge_cropped_figure(
     """Multimodal vision judge: inspect the cropped PNG (and optional full-page red-box overlay)."""
     contents: list[Any] = []
     if page_overlay_png is not None:
-        contents.append(types.Part.from_bytes(data=page_overlay_png, mime_type="image/png"))
+        contents.append(
+            types.Part.from_bytes(data=page_overlay_png, mime_type="image/png")
+        )
     contents.append(types.Part.from_bytes(data=png_bytes, mime_type="image/png"))
 
     context_note = (
@@ -119,7 +133,7 @@ async def judge_cropped_figure(
             temperature=0.0,
         ),
     )
-    verdict = FigureCropJudgeVerdict.model_validate(response.parsed or json.loads(response.text))
+    verdict = _parse_verdict(response, FigureCropJudgeVerdict)
     passed = (
         verdict.diagram_cleanly_framed
         and verdict.labels_not_clipped
@@ -175,7 +189,7 @@ async def judge_question_set(
             temperature=0.0,
         ),
     )
-    verdict = QuestionQualityVerdict.model_validate(response.parsed or json.loads(response.text))
+    verdict = _parse_verdict(response, QuestionQualityVerdict)
     return [
         CheckResult(
             name="judge_question_groundedness",
@@ -191,8 +205,10 @@ async def judge_question_set(
         ),
         CheckResult(
             name="judge_difficulty_and_span",
-            passed=verdict.difficulty_alignment_score >= 4 and verdict.chapter_span_coverage == "full_chapter",
-            score=(verdict.difficulty_alignment_score / 5.0) * (1.0 if verdict.chapter_span_coverage == "full_chapter" else 0.6),
+            passed=verdict.difficulty_alignment_score >= 4
+            and verdict.chapter_span_coverage == "full_chapter",
+            score=(verdict.difficulty_alignment_score / 5.0)
+            * (1.0 if verdict.chapter_span_coverage == "full_chapter" else 0.6),
             details=f"diff={verdict.difficulty_alignment_score}/5, span={verdict.chapter_span_coverage}",
         ),
     ]

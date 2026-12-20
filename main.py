@@ -7,13 +7,13 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 
+from app.db import Base, engine
+from app.routers import books, chapters, questions
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
-
-from app.db import Base, engine
-from app.routers import books, chapters, questions
 
 
 @asynccontextmanager
@@ -24,6 +24,7 @@ async def lifespan(app: FastAPI):
         print("Connected to DB:", result.scalar())
     yield
     await engine.dispose()
+
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 

@@ -30,11 +30,17 @@ class FrontendIntegrityTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
     def test_every_get_element_by_id_in_app_js_exists_in_index_html(self):
-        js_ids = set(re.findall(r"document\.getElementById\(['\"]([A-Za-z0-9_-]+)['\"]\)", self.js))
+        js_ids = set(
+            re.findall(
+                r"document\.getElementById\(['\"]([A-Za-z0-9_-]+)['\"]\)", self.js
+            )
+        )
         html_ids = set(re.findall(r"\bid=['\"]([A-Za-z0-9_-]+)['\"]", self.html))
         self.assertTrue(len(js_ids) > 20)
         missing = sorted(js_ids - html_ids)
-        self.assertEqual(missing, [], f"Missing HTML element IDs referenced in app.js: {missing}")
+        self.assertEqual(
+            missing, [], f"Missing HTML element IDs referenced in app.js: {missing}"
+        )
 
     def test_static_asset_links_exist_and_share_cache_bust_version(self):
         css_match = re.search(r'href="/static/(styles\.css\?v=\d+)"', self.html)
@@ -58,7 +64,15 @@ class FrontendIntegrityTests(unittest.TestCase):
         for ep in expected_endpoints:
             self.assertIn(ep, route_paths)
 
-        for literal in ["/books/?", "/books/ingest", "/chapters/?", "/chapters/content/", "/questions/?", "/questions/generate", "/questions/export-pdf"]:
+        for literal in [
+            "/books/?",
+            "/books/ingest",
+            "/chapters/?",
+            "/chapters/content/",
+            "/questions/?",
+            "/questions/generate",
+            "/questions/export-pdf",
+        ]:
             self.assertIn(literal, self.js)
 
     def test_manual_generate_button_removed_and_chapter_tokens_rendered(self):

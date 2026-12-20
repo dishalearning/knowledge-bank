@@ -18,7 +18,12 @@ from app.regexes import (
     QUESTION_PREFIX_RE,
     WHITESPACE_RE,
 )
-from app.schemas import BookTocExtraction, ExtractedChapterChunk, ExtractedFigure, Question, TocChapter
+from app.schemas import (
+    BookTocExtraction,
+    ExtractedChapterChunk,
+    Question,
+    TocChapter,
+)
 from evals.datasets import ExpectedChapterSpec, ExpectedFigureSpec
 
 
@@ -104,11 +109,13 @@ def bbox_precision(gt_box: list[int], pred_box: list[int]) -> float:
 
 def _is_non_blank_png(png_bytes: bytes) -> tuple[bool, str]:
     """Verify cropped PNG is valid, non-tiny, and contains non-white visual content."""
-    if not isinstance(png_bytes, (bytes, bytearray)) or not png_bytes.startswith(b"\x89PNG"):
+    if not isinstance(png_bytes, (bytes, bytearray)) or not png_bytes.startswith(
+        b"\x89PNG"
+    ):
         return False, "invalid PNG bytes"
     try:
         pix = pymupdf.Pixmap(png_bytes)
-    except Exception as exc:
+    except (RuntimeError, ValueError) as exc:
         return False, f"unreadable PNG: {exc}"
 
     if pix.width < 20 or pix.height < 20:
@@ -200,7 +207,11 @@ def grade_figure_bboxes(
         coord_errors: list[str] = []
         for idx, fig_rec in enumerate(captured_figures):
             box = fig_rec.get("bbox_2d")
-            if not isinstance(box, list) or len(box) != 4 or not all(isinstance(v, int) for v in box):
+            if (
+                not isinstance(box, list)
+                or len(box) != 4
+                or not all(isinstance(v, int) for v in box)
+            ):
                 coord_errors.append(f"fig[{idx}] invalid format: {box}")
                 continue
             ymin, xmin, ymax, xmax = box
@@ -211,34 +222,51 @@ def grade_figure_bboxes(
             if w < 30 or h < 30:
                 coord_errors.append(f"fig[{idx}] too small ({w}x{h})")
             elif w * h > 750_000:
-                coord_errors.append(f"fig[{idx}] covers whole page ({(w * h) / 10000:.0f}%)")
+                coord_errors.append(
+                    f"fig[{idx}] covers whole page ({(w * h) / 10000:.0f}%)"
+                )
             elif ymax > 968:
-                coord_errors.append(f"fig[{idx}] bleeds into bottom banner (ymax={ymax})")
+                coord_errors.append(
+                    f"fig[{idx}] bleeds into bottom banner (ymax={ymax})"
+                )
 
-        valid_coord_rate = (len(captured_figures) - len(coord_errors)) / len(captured_figures)
+        valid_coord_rate = (len(captured_figures) - len(coord_errors)) / len(
+            captured_figures
+        )
         checks.append(
             CheckResult(
                 name="bbox_valid_coordinates",
                 passed=len(coord_errors) == 0,
                 score=valid_coord_rate,
-                details="; ".join(coord_errors[:4]) if coord_errors else f"{len(captured_figures)}/{len(captured_figures)} valid",
+                details="; ".join(coord_errors[:4])
+                if coord_errors
+                else f"{len(captured_figures)}/{len(captured_figures)} valid",
             )
         )
 
         dup_pairs: list[str] = []
         for i in range(len(captured_figures)):
             for j in range(i + 1, len(captured_figures)):
-                if captured_figures[i].get("global_pdf_page") != captured_figures[j].get("global_pdf_page"):
+                if captured_figures[i].get("global_pdf_page") != captured_figures[
+                    j
+                ].get("global_pdf_page"):
                     continue
-                pair_iou = bbox_iou(captured_figures[i].get("bbox_2d", []), captured_figures[j].get("bbox_2d", []))
+                pair_iou = bbox_iou(
+                    captured_figures[i].get("bbox_2d", []),
+                    captured_figures[j].get("bbox_2d", []),
+                )
                 if pair_iou >= 0.65:
-                    dup_pairs.append(f"p{captured_figures[i].get('global_pdf_page')}:iou={pair_iou:.2f}")
+                    dup_pairs.append(
+                        f"p{captured_figures[i].get('global_pdf_page')}:iou={pair_iou:.2f}"
+                    )
         checks.append(
             CheckResult(
                 name="bbox_no_duplicate_overlap",
                 passed=len(dup_pairs) == 0,
                 score=1.0 if not dup_pairs else 0.0,
-                details=f"duplicates={dup_pairs}" if dup_pairs else "no overlapping duplicates",
+                details=f"duplicates={dup_pairs}"
+                if dup_pairs
+                else "no overlapping duplicates",
             )
         )
 
@@ -264,7 +292,7 @@ def grade_figure_bboxes(
         if with_edge_info:
             clean_edges = [f for f in with_edge_info if not f.get("sliced_edge_words")]
             bleed_samples = [
-                f"p{f.get('global_pdf_page')}:{f.get('sliced_edge_words')[:4]}"
+                f"p{f.get('global_pdf_page')}:{(f.get('sliced_edge_words') or [])[:4]}"
                 for f in with_edge_info
                 if f.get("sliced_edge_words")
             ]
@@ -275,7 +303,11 @@ def grade_figure_bboxes(
                     score=len(clean_edges) / len(with_edge_info),
                     details=(
                         f"{len(clean_edges)}/{len(with_edge_info)} clean"
-                        + (f" (sliced={'; '.join(bleed_samples[:4])})" if bleed_samples else "")
+                        + (
+                            f" (sliced={'; '.join(bleed_samples[:4])})"
+                            if bleed_samples
+                            else ""
+                        )
                     ),
                 )
             )
@@ -371,7 +403,9 @@ def grade_toc_extraction(
         compared = predicted[: len(expected)]
     else:
         count_ok = len(predicted) == len(expected)
-        count_score = min(len(predicted), len(expected)) / max(len(predicted), len(expected), 1)
+        count_score = min(len(predicted), len(expected)) / max(
+            len(predicted), len(expected), 1
+        )
         compared = predicted
     checks.append(
         CheckResult(
@@ -386,7 +420,11 @@ def grade_toc_extraction(
         leaked = [
             ch.title
             for ch in predicted
-            if any(_normalize_text(ex) == _normalize_text(ch.title) or _normalize_text(ex) in _normalize_text(ch.title) for ex in excluded_sections)
+            if any(
+                _normalize_text(ex) == _normalize_text(ch.title)
+                or _normalize_text(ex) in _normalize_text(ch.title)
+                for ex in excluded_sections
+            )
         ]
         checks.append(
             CheckResult(
@@ -399,7 +437,10 @@ def grade_toc_extraction(
 
     pair_count = min(len(compared), len(expected))
     if expected:
-        title_sims = [_title_similarity(compared[i].title, expected[i].title) for i in range(pair_count)]
+        title_sims = [
+            _title_similarity(compared[i].title, expected[i].title)
+            for i in range(pair_count)
+        ]
         avg_title_sim = sum(title_sims) / len(expected)
         checks.append(
             CheckResult(
@@ -423,7 +464,8 @@ def grade_toc_extraction(
         exact_matches = sum(
             1
             for i in range(pair_count)
-            if compared[i].start_page == expected[i].start_page and compared[i].end_page == expected[i].end_page
+            if compared[i].start_page == expected[i].start_page
+            and compared[i].end_page == expected[i].end_page
         )
         checks.append(
             CheckResult(
@@ -478,24 +520,35 @@ def grade_chapter_extraction(
                 name="required_term_recall",
                 passed=recall >= 0.85,
                 score=recall,
-                details=f"{len(hits)}/{len(spec.required_terms)}" + (f" missing={missing}" if missing else ""),
+                details=f"{len(hits)}/{len(spec.required_terms)}"
+                + (f" missing={missing}" if missing else ""),
             )
         )
 
     # 2. Required LaTeX tokens & balanced math delimiters
     latex_balanced, latex_msg = _check_balanced_latex(content)
-    checks.append(CheckResult(name="latex_balanced_delimiters", passed=latex_balanced, score=1.0 if latex_balanced else 0.0, details=latex_msg))
+    checks.append(
+        CheckResult(
+            name="latex_balanced_delimiters",
+            passed=latex_balanced,
+            score=1.0 if latex_balanced else 0.0,
+            details=latex_msg,
+        )
+    )
 
     if spec.required_latex_tokens:
         found_latex = [tok for tok in spec.required_latex_tokens if tok in content]
         latex_recall = len(found_latex) / len(spec.required_latex_tokens)
-        missing_latex = [tok for tok in spec.required_latex_tokens if tok not in content]
+        missing_latex = [
+            tok for tok in spec.required_latex_tokens if tok not in content
+        ]
         checks.append(
             CheckResult(
                 name="latex_token_recall",
                 passed=latex_recall >= 0.66,
                 score=latex_recall,
-                details=f"{len(found_latex)}/{len(spec.required_latex_tokens)}" + (f" missing={missing_latex}" if missing_latex else ""),
+                details=f"{len(found_latex)}/{len(spec.required_latex_tokens)}"
+                + (f" missing={missing_latex}" if missing_latex else ""),
             )
         )
 
@@ -555,7 +608,9 @@ def grade_chapter_extraction(
             batch_pages = batch_end - batch_start + 1
             for fig in chunk.figures:
                 if not (1 <= fig.page_number <= batch_pages):
-                    out_of_bounds.append(f"{fig.id}:page={fig.page_number} not in 1..{batch_pages}")
+                    out_of_bounds.append(
+                        f"{fig.id}:page={fig.page_number} not in 1..{batch_pages}"
+                    )
                 ph_count = chunk.content.count(f"[[FIGURE:{fig.id}]]")
                 if ph_count == 0:
                     missing_placeholders.append(fig.id)
@@ -567,7 +622,9 @@ def grade_chapter_extraction(
                 name="chunk_relative_page_numbers",
                 passed=len(out_of_bounds) == 0,
                 score=1.0 if not out_of_bounds else 0.0,
-                details="; ".join(out_of_bounds) if out_of_bounds else "all within chunk bounds",
+                details="; ".join(out_of_bounds)
+                if out_of_bounds
+                else "all within chunk bounds",
             )
         )
         checks.append(
@@ -575,7 +632,9 @@ def grade_chapter_extraction(
                 name="chunk_figure_placeholders_present",
                 passed=len(missing_placeholders) == 0,
                 score=1.0 if not missing_placeholders else 0.0,
-                details=f"missing={missing_placeholders}" if missing_placeholders else "all present",
+                details=f"missing={missing_placeholders}"
+                if missing_placeholders
+                else "all present",
             )
         )
         checks.append(
@@ -583,7 +642,9 @@ def grade_chapter_extraction(
                 name="chunk_unique_figure_placeholders",
                 passed=len(duplicate_placeholders) == 0,
                 score=1.0 if not duplicate_placeholders else 0.0,
-                details=f"duplicates={duplicate_placeholders}" if duplicate_placeholders else "unique",
+                details=f"duplicates={duplicate_placeholders}"
+                if duplicate_placeholders
+                else "unique",
             )
         )
 
@@ -601,7 +662,10 @@ def grade_chapter_extraction(
         case_name=case_name,
         category="chapter",
         checks=checks,
-        metadata={"content_length": len(content), "figure_count": len(captured_figures or [])},
+        metadata={
+            "content_length": len(content),
+            "figure_count": len(captured_figures or []),
+        },
     )
 
 
@@ -647,7 +711,9 @@ def grade_question_set(
     # 2. 3x3 (type x difficulty) coverage matrix
     bucket_counts = Counter((q.type, q.difficulty) for q in questions)
     all_buckets = [(t, d) for t in QuestionType for d in QuestionDifficulty]
-    covered_buckets = sum(1 for b in all_buckets if bucket_counts[b] >= max(1, min_per_bucket))
+    covered_buckets = sum(
+        1 for b in all_buckets if bucket_counts[b] >= max(1, min_per_bucket)
+    )
     if min_per_bucket > 0:
         checks.append(
             CheckResult(
@@ -679,7 +745,9 @@ def grade_question_set(
                 answer_letters.append(letter)
                 ans_text = _normalize_text(ans_match.group(2))
                 opt_text = _normalize_text(options[letter])
-                ans_matches_opt = ans_text == opt_text or opt_text in ans_text or ans_text in opt_text
+                ans_matches_opt = (
+                    ans_text == opt_text or opt_text in ans_text or ans_text in opt_text
+                )
 
             if has_four and not has_banned and ans_matches_opt:
                 valid_mcqs += 1
@@ -707,7 +775,9 @@ def grade_question_set(
             )
 
     # 4. No numbering prefixes ("1.", "Q1:")
-    prefixed = [q.question[:40] for q in questions if QUESTION_PREFIX_RE.match(q.question)]
+    prefixed = [
+        q.question[:40] for q in questions if QUESTION_PREFIX_RE.match(q.question)
+    ]
     checks.append(
         CheckResult(
             name="no_question_number_prefixes",
@@ -742,15 +812,16 @@ def grade_question_set(
 
     # 6. LaTeX equation formatting & no garbled math bullets
     if require_equations:
-        garbled = [q.question[:50] for q in questions if "∙" in q.question or "∙" in q.answer]
+        garbled = [
+            q.question[:50] for q in questions if "∙" in q.question or "∙" in q.answer
+        ]
         unbalanced = [
             q.question[:40]
             for q in questions
-            if not _check_balanced_latex(q.question)[0] or not _check_balanced_latex(q.answer)[0]
+            if not _check_balanced_latex(q.question)[0]
+            or not _check_balanced_latex(q.answer)[0]
         ]
-        latex_questions = [
-            q for q in questions if "$" in q.question or "$" in q.answer
-        ]
+        latex_questions = [q for q in questions if "$" in q.question or "$" in q.answer]
         checks.append(
             CheckResult(
                 name="questions_use_latex_equations",
@@ -777,8 +848,9 @@ def grade_question_set(
             if source_urls and url not in source_urls:
                 bad_urls.append(url)
         stripped_imgs = MD_IMAGE_RE.sub("", q.question)
-        for raw_url in ANY_URL_RE.findall(stripped_imgs) + ANY_URL_RE.findall(q.answer):
-            bare_urls.append(raw_url)
+        bare_urls.extend(
+            ANY_URL_RE.findall(stripped_imgs) + ANY_URL_RE.findall(q.answer)
+        )
 
     if source_urls or bad_urls or bare_urls:
         url_ok = not bad_urls and not bare_urls
@@ -788,7 +860,9 @@ def grade_question_set(
                 passed=url_ok,
                 score=1.0 if url_ok else 0.0,
                 details=(
-                    f"bad_urls={bad_urls}, bare_urls={bare_urls}" if not url_ok else f"embedded={embedded_count} valid"
+                    f"bad_urls={bad_urls}, bare_urls={bare_urls}"
+                    if not url_ok
+                    else f"embedded={embedded_count} valid"
                 ),
             )
         )
@@ -808,7 +882,10 @@ def grade_question_set(
         leaks = [
             sub
             for sub in forbidden_substrings
-            if any(sub.lower() in q.question.lower() or sub.lower() in q.answer.lower() for q in questions)
+            if any(
+                sub.lower() in q.question.lower() or sub.lower() in q.answer.lower()
+                for q in questions
+            )
         ]
         checks.append(
             CheckResult(

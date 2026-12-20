@@ -2,11 +2,11 @@
 
 import argparse
 import asyncio
+import json
+import time
 from dataclasses import asdict
 from datetime import datetime
-import json
 from pathlib import Path
-import time
 from typing import Any
 from unittest.mock import patch
 
@@ -14,7 +14,12 @@ import pymupdf
 
 from app.prompts.loader import load_prompt
 from app.regexes import SLUG_UNSAFE_RE
-from app.schemas import BookTocExtraction, ExtractedChapterChunk, QuestionSet, TocChapter
+from app.schemas import (
+    BookTocExtraction,
+    ExtractedChapterChunk,
+    QuestionSet,
+    TocChapter,
+)
 from app.services import chat_agent, pdf_parser
 from evals.datasets import (
     build_multi_batch_chapter_fixture,
@@ -29,7 +34,11 @@ from evals.graders import (
     grade_question_set,
     grade_toc_extraction,
 )
-from evals.judges import judge_chapter_extraction, judge_cropped_figure, judge_question_set
+from evals.judges import (
+    judge_chapter_extraction,
+    judge_cropped_figure,
+    judge_question_set,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 REPORT_DIR = REPO_ROOT / "evals" / "reports"
@@ -69,7 +78,9 @@ async def _run_live_toc_evals(
 ) -> None:
     fixtures = []
     if fixture_filter in ("all", "synthetic"):
-        fixtures.extend([build_toc_offset_book_fixture(), build_toc_delayed_book_fixture()])
+        fixtures.extend(
+            [build_toc_offset_book_fixture(), build_toc_delayed_book_fixture()]
+        )
     if fixture_filter in ("all", "ncert"):
         fixtures.append(build_ncert_maths_2chp_fixture())
 
@@ -77,18 +88,22 @@ async def _run_live_toc_evals(
         pass1_raw: list[BookTocExtraction] = []
         orig_gen = pdf_parser._generate_structured_for_pdf
 
-        async def spy_gen(*args, **kwargs):
-            res = await orig_gen(*args, **kwargs)
-            if isinstance(res, BookTocExtraction) and not pass1_raw:
-                pass1_raw.append(res)
+        async def spy_gen(*args, _orig=orig_gen, _out=pass1_raw, **kwargs):
+            res = await _orig(*args, **kwargs)
+            if isinstance(res, BookTocExtraction) and not _out:
+                _out.append(res)
             return res
 
         t0 = time.perf_counter()
         with (
             pymupdf.open(stream=fixture.pdf_bytes, filetype="pdf") as doc,
-            patch.object(pdf_parser, "_generate_structured_for_pdf", side_effect=spy_gen),
+            patch.object(
+                pdf_parser, "_generate_structured_for_pdf", side_effect=spy_gen
+            ),
         ):
-            predicted = await pdf_parser.extract_toc_with_ai(doc, fixture.pdf_bytes, client=client)
+            predicted = await pdf_parser.extract_toc_with_ai(
+                doc, fixture.pdf_bytes, client=client
+            )
         elapsed_ms = round((time.perf_counter() - t0) * 1000)
 
         case_name = f"live_toc::{fixture.name}"
@@ -175,6 +190,8 @@ def _render_page_with_bbox_overlay(
             pr.x0 + (xmax / 1000.0) * pr.width,
             pr.y0 + (ymax / 1000.0) * pr.height,
         )
+    if page.parent is None or page.number is None:
+        return b""
     tmp = pymupdf.open()
     try:
         tmp.insert_pdf(page.parent, from_page=page.number, to_page=page.number)
@@ -211,18 +228,28 @@ async def _run_live_chapter_eval(
             raw_chunks.append((b_start, b_end, res))
         return res
 
-    def spy_crop(page: pymupdf.Page, bbox_2d: list[int], dpi: int = pdf_parser.FIGURE_DPI):
+    def spy_crop(
+        page: pymupdf.Page, bbox_2d: list[int], dpi: int = pdf_parser.FIGURE_DPI
+    ):
         png = orig_crop(page, bbox_2d, dpi=dpi)
         refined_clip = pdf_parser.refine_figure_clip(page, bbox_2d)
-        overlay = _render_page_with_bbox_overlay(page, bbox_2d, clip=refined_clip) if png else None
+        overlay = (
+            _render_page_with_bbox_overlay(page, bbox_2d, clip=refined_clip)
+            if png
+            else None
+        )
         captured_figures.append(
             {
-                "global_pdf_page": page.number + 1,
+                "global_pdf_page": (page.number or 0) + 1,
                 "bbox_2d": bbox_2d,
-                "refined_bbox_2d": _clip_to_norm_bbox(page, refined_clip) if refined_clip else None,
+                "refined_bbox_2d": _clip_to_norm_bbox(page, refined_clip)
+                if refined_clip
+                else None,
                 "png_bytes": png,
                 "page_overlay_png": overlay,
-                "sliced_edge_words": _find_sliced_edge_words(page, bbox_2d, clip=refined_clip),
+                "sliced_edge_words": _find_sliced_edge_words(
+                    page, bbox_2d, clip=refined_clip
+                ),
             }
         )
         return png
@@ -235,9 +262,14 @@ async def _run_live_chapter_eval(
         pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc,
         patch.object(pdf_parser, "_generate_structured_for_pdf", side_effect=spy_gen),
         patch.object(pdf_parser, "crop_figure_png", side_effect=spy_crop),
-        patch("app.services.pdf_parser.s3_service.upload_image_and_get_url", side_effect=fake_s3_upload),
+        patch(
+            "app.services.pdf_parser.s3_service.upload_image_and_get_url",
+            side_effect=fake_s3_upload,
+        ),
     ):
-        chapter = TocChapter(title=spec.title, start_page=spec.start_page, end_page=spec.end_page)
+        chapter = TocChapter(
+            title=spec.title, start_page=spec.start_page, end_page=spec.end_page
+        )
         content = await pdf_parser._extract_single_chapter(
             doc,
             client=client,
@@ -245,13 +277,16 @@ async def _run_live_chapter_eval(
             chapter_prompt=chapter_prompt,
             semaphore=asyncio.Semaphore(2),
         )
-        source_plain = "\n".join(doc[p - 1].get_text() for p in range(spec.start_page, spec.end_page + 1))
+        source_plain = "\n".join(
+            str(doc[p - 1].get_text())
+            for p in range(spec.start_page, spec.end_page + 1)
+        )
 
     elapsed_ms = round((time.perf_counter() - t0) * 1000)
 
     # Attach caption/description from raw_chunks to captured_figures in order
     flat_figs = [f for _, _, ch in raw_chunks for f in ch.figures]
-    for cap, meta in zip(captured_figures, flat_figs):
+    for cap, meta in zip(captured_figures, flat_figs, strict=False):
         cap["id"] = meta.id
         cap["caption"] = meta.caption
         cap["description"] = meta.description
@@ -345,7 +380,14 @@ async def _run_live_question_evals(
         if not case.chapter_text.strip():
             # Mirrors questions_service guard + direct agent empty-input behavior
             result = await chat_agent.agent.ainvoke(
-                {"messages": [{"role": "user", "content": f"<chapter>\n{case.chapter_text}\n</chapter>\n\n"}]}
+                {
+                    "messages": [
+                        {
+                            "role": "user",
+                            "content": f"<chapter>\n{case.chapter_text}\n</chapter>\n\n",
+                        }
+                    ]
+                }
             )
             q_set: QuestionSet = result["structured_response"]
             _save_case_json(case_dir, "questions.json", q_set.model_dump(mode="json"))
@@ -360,7 +402,14 @@ async def _run_live_question_evals(
 
         t0 = time.perf_counter()
         result = await chat_agent.agent.ainvoke(
-            {"messages": [{"role": "user", "content": f"<chapter>\n{case.chapter_text}\n</chapter>\n\n"}]}
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": f"<chapter>\n{case.chapter_text}\n</chapter>\n\n",
+                    }
+                ]
+            }
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000)
         q_set = result["structured_response"]
@@ -420,17 +469,26 @@ async def _run_live_e2e_eval(
     t0 = time.perf_counter()
     with (
         pymupdf.open(stream=book.pdf_bytes, filetype="pdf") as doc,
-        patch("app.services.pdf_parser.s3_service.upload_image_and_get_url", side_effect=fake_s3_upload),
+        patch(
+            "app.services.pdf_parser.s3_service.upload_image_and_get_url",
+            side_effect=fake_s3_upload,
+        ),
     ):
-        toc, book_map, pdf_usage = await pdf_parser.parse_pdf_with_ai(book.pdf_bytes, doc, client=client)
+        toc, book_map, pdf_usage = await pdf_parser.parse_pdf_with_ai(
+            book.pdf_bytes, doc, client=client
+        )
 
     parse_ms = round((time.perf_counter() - t0) * 1000)
-    _save_case_json(e2e_dir, "toc.json", [{"title": t, "start_page_0_based": p} for t, p in toc])
+    _save_case_json(
+        e2e_dir, "toc.json", [{"title": t, "start_page_0_based": p} for t, p in toc]
+    )
     _save_case_json(e2e_dir, "token_usage.json", pdf_usage.model_dump())
     chapters_dir = e2e_dir / "chapters"
     chapters_dir.mkdir(parents=True, exist_ok=True)
     for idx, (ch_title, ch_content) in enumerate(book_map, start=1):
-        (chapters_dir / f"{idx:02d}_{_slugify(ch_title[:40])}.md").write_text(ch_content, encoding="utf-8")
+        (chapters_dir / f"{idx:02d}_{_slugify(ch_title[:40])}.md").write_text(
+            ch_content, encoding="utf-8"
+        )
 
     predicted_toc = [
         TocChapter(
@@ -458,7 +516,14 @@ async def _run_live_e2e_eval(
     if book_map:
         first_title, first_content = book_map[0]
         res = await chat_agent.agent.ainvoke(
-            {"messages": [{"role": "user", "content": f"<chapter>\n{first_content}\n</chapter>\n\n"}]}
+            {
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": f"<chapter>\n{first_content}\n</chapter>\n\n",
+                    }
+                ]
+            }
         )
         q_set: QuestionSet = res["structured_response"]
         _save_case_json(e2e_dir, "questions.json", q_set.model_dump(mode="json"))
@@ -476,7 +541,9 @@ async def _run_live_e2e_eval(
         rep.metadata["artifacts_dir"] = _rel_path(e2e_dir)
         if run_judge and q_set.questions:
             rep.checks.extend(
-                await judge_question_set(client, chapter_text=first_content, questions=q_set.questions)
+                await judge_question_set(
+                    client, chapter_text=first_content, questions=q_set.questions
+                )
             )
         reports.append(rep)
 
@@ -493,7 +560,9 @@ async def run_live_evals(
     reports: list[EvalReport] = []
 
     if suite in ("all", "toc"):
-        await _run_live_toc_evals(client, reports, fixture_filter=fixture_filter, run_dir=active_run_dir)
+        await _run_live_toc_evals(
+            client, reports, fixture_filter=fixture_filter, run_dir=active_run_dir
+        )
 
     if suite in ("all", "chapter"):
         if fixture_filter in ("all", "synthetic"):
@@ -534,7 +603,9 @@ async def run_live_evals(
                 )
 
     if suite in ("all", "questions"):
-        await _run_live_question_evals(client, reports, run_judge=run_judge, run_dir=active_run_dir)
+        await _run_live_question_evals(
+            client, reports, run_judge=run_judge, run_dir=active_run_dir
+        )
 
     if suite in ("all", "e2e"):
         await _run_live_e2e_eval(
@@ -554,7 +625,9 @@ def _print_summary(reports: list[EvalReport]) -> int:
     passed_checks = 0
     for rep in reports:
         status_str = "PASS" if rep.passed else "FAIL"
-        print(f"\n[{status_str}] {rep.case_name} (score={rep.score:.2f}, category={rep.category})")
+        print(
+            f"\n[{status_str}] {rep.case_name} (score={rep.score:.2f}, category={rep.category})"
+        )
         for chk in rep.checks:
             total_checks += 1
             if chk.passed:
@@ -563,11 +636,15 @@ def _print_summary(reports: list[EvalReport]) -> int:
             print(f"  [{mark}] {chk.name}: {chk.score:.2f} | {chk.details}")
 
     overall = (sum(r.score for r in reports) / len(reports)) if reports else 0.0
-    print(f"\nSummary: {passed_checks}/{total_checks} checks passed across {len(reports)} cases (avg score={overall:.2f})")
+    print(
+        f"\nSummary: {passed_checks}/{total_checks} checks passed across {len(reports)} cases (avg score={overall:.2f})"
+    )
     return 0 if all(r.passed for r in reports) else 1
 
 
-def _write_json_report(reports: list[EvalReport], suite: str, fixture: str, run_dir: Path) -> Path:
+def _write_json_report(
+    reports: list[EvalReport], suite: str, fixture: str, run_dir: Path
+) -> Path:
     REPORT_DIR.mkdir(parents=True, exist_ok=True)
     out_path = REPORT_DIR / "latest.json"
     run_report_path = run_dir / "report.json"
@@ -595,14 +672,24 @@ def _write_json_report(reports: list[EvalReport], suite: str, fixture: str, run_
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Run live Gemini AI evals for knowledge-bank.")
-    parser.add_argument("--suite", choices=["all", "toc", "chapter", "questions", "e2e"], default="all")
-    parser.add_argument("--fixture", choices=["all", "synthetic", "ncert"], default="all")
-    parser.add_argument("--no-judge", action="store_true", help="Skip LLM-as-a-Judge calls.")
+    parser = argparse.ArgumentParser(
+        description="Run live Gemini AI evals for knowledge-bank."
+    )
+    parser.add_argument(
+        "--suite", choices=["all", "toc", "chapter", "questions", "e2e"], default="all"
+    )
+    parser.add_argument(
+        "--fixture", choices=["all", "synthetic", "ncert"], default="all"
+    )
+    parser.add_argument(
+        "--no-judge", action="store_true", help="Skip LLM-as-a-Judge calls."
+    )
     args = parser.parse_args()
 
     reports, run_dir = asyncio.run(
-        run_live_evals(args.suite, run_judge=not args.no_judge, fixture_filter=args.fixture)
+        run_live_evals(
+            args.suite, run_judge=not args.no_judge, fixture_filter=args.fixture
+        )
     )
 
     report_path = _write_json_report(reports, args.suite, args.fixture, run_dir)

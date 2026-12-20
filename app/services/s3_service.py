@@ -1,4 +1,3 @@
-
 import uuid
 
 import boto3
@@ -13,8 +12,9 @@ _s3 = boto3.client(
     region_name=settings.AWS_REGION,
     aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
     aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY,
-    config=Config(signature_version="s3v4")
+    config=Config(signature_version="s3v4"),
 )
+
 
 def _upload_bytes_and_get_url(
     data: bytes,

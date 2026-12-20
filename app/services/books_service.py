@@ -1,9 +1,8 @@
-
 import logging
 import time
 
-from fastapi import HTTPException, UploadFile, status
 import pymupdf
+from fastapi import HTTPException, UploadFile, status
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
@@ -21,7 +20,9 @@ from app.services.pdf_parser import parse_pdf_with_ai, validate_pdf
 logger = logging.getLogger(__name__)
 
 
-async def ingest_book(file: UploadFile, meta: IngestBookRequest) -> GlobalResponse[IngestBookResponse]:
+async def ingest_book(
+    file: UploadFile, meta: IngestBookRequest
+) -> GlobalResponse[IngestBookResponse]:
     started_at = time.perf_counter()
     file_stream = await file.read()
     validate_pdf(file_stream, None)
@@ -29,7 +30,9 @@ async def ingest_book(file: UploadFile, meta: IngestBookRequest) -> GlobalRespon
     try:
         doc = pymupdf.open(stream=file_stream, filetype="pdf")
     except Exception as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid PDF file: {exc}") from exc
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, f"Invalid PDF file: {exc}"
+        ) from exc
 
     try:
         validate_pdf(file_stream, doc)
@@ -99,19 +102,20 @@ async def ingest_book(file: UploadFile, meta: IngestBookRequest) -> GlobalRespon
         )
     )
 
+
 async def get_books(params: GetBooksRequest) -> GlobalResponse[list[BookOut]]:
-    
+
     async with AsyncSessionLocal() as s:
         stmt = select(Book).where(Book.is_active.is_(True))
-        
+
         if params.subject is not None:
             stmt = stmt.where(Book.subject == params.subject)
-        
+
         if params.grade is not None:
             stmt = stmt.where(Book.grade == params.grade)
-            
+
         offset = max(params.page - 1, 0) * params.size
         stmt = stmt.order_by(Book.updated_at.desc()).limit(params.size).offset(offset)
 
         books = (await s.scalars(stmt)).all()
-        return GlobalResponse(data=books)
+        return GlobalResponse(data=[BookOut.model_validate(b) for b in books])

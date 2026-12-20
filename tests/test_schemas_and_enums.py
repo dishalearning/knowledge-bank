@@ -4,7 +4,8 @@ from pydantic import ValidationError
 from sqlalchemy.orm import configure_mappers
 
 from app.enums import QuestionDifficulty, QuestionType
-from app.models import Book, Chapter, Question as QuestionModel
+from app.models import Book, Chapter
+from app.models import Question as QuestionModel
 from app.prompts.loader import load_prompt
 from app.schemas import (
     GenerateQuestionsRequest,
@@ -19,8 +20,12 @@ from app.schemas import (
 
 class EnumAndSchemaTests(unittest.TestCase):
     def test_enums_match_expected_string_values(self):
-        self.assertEqual([d.value for d in QuestionDifficulty], ["easy", "medium", "hard"])
-        self.assertEqual([t.value for t in QuestionType], ["mcq", "short_answer", "long_answer"])
+        self.assertEqual(
+            [d.value for d in QuestionDifficulty], ["easy", "medium", "hard"]
+        )
+        self.assertEqual(
+            [t.value for t in QuestionType], ["mcq", "short_answer", "long_answer"]
+        )
         self.assertEqual(QuestionDifficulty.EASY, "easy")
         self.assertEqual(QuestionType.MCQ, "mcq")
 

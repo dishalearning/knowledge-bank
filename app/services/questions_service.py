@@ -1,11 +1,13 @@
 import logging
 import time
+from collections.abc import Sequence
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 
 from app.db import AsyncSessionLocal
-from app.models import Chapter, Question as QuestionModel
+from app.models import Chapter
+from app.models import Question as QuestionModel
 from app.schemas import (
     GenerateQuestionsRequest,
     GenerateQuestionsResponse,
@@ -21,7 +23,7 @@ logger = logging.getLogger(__name__)
 
 
 def _extract_token_usage(
-    messages: list[object],
+    messages: Sequence[object],
 ) -> tuple[int | None, int | None, int | None, int | None]:
     input_total = 0
     output_total = 0
@@ -46,13 +48,18 @@ def _extract_token_usage(
     return input_total, output_total, cached_total, grand_total
 
 
-async def generate(req: GenerateQuestionsRequest) -> GlobalResponse[GenerateQuestionsResponse]:
+async def generate(
+    req: GenerateQuestionsRequest,
+) -> GlobalResponse[GenerateQuestionsResponse]:
     """Generate structured questions for a chapter, save them, and return usage metrics."""
     started_at = time.perf_counter()
 
     chapter_text = await chapters_service.get_chapter_text(req.chapter_id)
     if not chapter_text.strip():
-        raise HTTPException(status.HTTP_404_NOT_FOUND, f"No readable content found for chapter {req.chapter_id}.")
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"No readable content found for chapter {req.chapter_id}.",
+        )
     user_content = f"<chapter>\n{chapter_text}\n</chapter>\n\n"
 
     try:
@@ -75,7 +82,9 @@ async def generate(req: GenerateQuestionsRequest) -> GlobalResponse[GenerateQues
             "AI agent did not return a structured response.",
         )
 
-    input_tokens, output_tokens, cached_tokens, total_tokens = _extract_token_usage(turn_messages)
+    input_tokens, output_tokens, cached_tokens, total_tokens = _extract_token_usage(
+        turn_messages
+    )
     elapsed_ms = round((time.perf_counter() - started_at) * 1000)
 
     for q in structured_response.questions:
@@ -111,7 +120,9 @@ async def generate(req: GenerateQuestionsRequest) -> GlobalResponse[GenerateQues
     )
 
 
-async def get_questions(params: GetQuestionsRequest) -> GlobalResponse[list[QuestionOut]]:
+async def get_questions(
+    params: GetQuestionsRequest,
+) -> GlobalResponse[list[QuestionOut]]:
     """Return saved questions filtered by chapter, book, difficulty, or type."""
     async with AsyncSessionLocal() as s:
         stmt = select(QuestionModel).where(QuestionModel.is_active.is_(True))
@@ -132,4 +143,4 @@ async def get_questions(params: GetQuestionsRequest) -> GlobalResponse[list[Ques
         stmt = stmt.order_by(QuestionModel.id.desc()).limit(params.size).offset(offset)
 
         questions = (await s.scalars(stmt)).all()
-        return GlobalResponse(data=questions)
+        return GlobalResponse(data=[QuestionOut.model_validate(q) for q in questions])
