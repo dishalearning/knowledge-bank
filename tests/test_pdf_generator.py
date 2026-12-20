@@ -15,7 +15,9 @@ class PdfGeneratorTests(unittest.TestCase):
         formatted_short = _format_question(short_mcq)
         self.assertEqual(formatted_short["type"], "mcq")
         self.assertEqual(formatted_short["question"], "Unit of inductance?")
-        self.assertEqual(formatted_short["options"], ["Henry", "Tesla", "Weber", "Farad"])
+        self.assertEqual(
+            formatted_short["options"], ["Henry", "Tesla", "Weber", "Farad"]
+        )
         self.assertEqual(formatted_short["option_cols"], 4)
 
         long_mcq = TestQuestionItem(

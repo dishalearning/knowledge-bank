@@ -1,0 +1,307 @@
+{
+  "info": {
+    "_postman_id": "6f8c5b1e-4b3b-4c68-9f1a-0f4926410001",
+    "name": "Knowledge Bank API",
+    "description": "Postman Collection (v2.1) for all Knowledge Bank FastAPI endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "book_id",
+      "value": "1",
+      "type": "string"
+    },
+    {
+      "key": "chapter_id",
+      "value": "1",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Books",
+      "item": [
+        {
+          "name": "List Books",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/books/?page=1&size=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "books",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number"
+                },
+                {
+                  "key": "size",
+                  "value": "10",
+                  "description": "Page size"
+                },
+                {
+                  "key": "subject",
+                  "value": "Maths",
+                  "description": "Optional subject filter",
+                  "disabled": true
+                },
+                {
+                  "key": "grade",
+                  "value": "9",
+                  "description": "Optional grade/class integer filter",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List active ingested books with pagination and optional subject/grade filters."
+          },
+          "response": []
+        },
+        {
+          "name": "Ingest Book PDF",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "",
+                  "description": "Textbook PDF file to upload and parse with AI"
+                },
+                {
+                  "key": "name",
+                  "value": "NCERT Class 9 Maths Part 1",
+                  "type": "text",
+                  "description": "Book title (required)"
+                },
+                {
+                  "key": "subject",
+                  "value": "Maths",
+                  "type": "text",
+                  "description": "Optional subject"
+                },
+                {
+                  "key": "grade",
+                  "value": "9",
+                  "type": "text",
+                  "description": "Optional integer grade"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{base_url}}/books/ingest",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "books",
+                "ingest"
+              ]
+            },
+            "description": "Upload a textbook PDF, detect chapters via two-pass AI TOC extraction, extract Markdown/LaTeX/figures per chapter, and persist Book + Chapters with token usage."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Chapters",
+      "item": [
+        {
+          "name": "List Chapters",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/chapters/?book_id={{book_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "chapters",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "book_id",
+                  "value": "{{book_id}}",
+                  "description": "Optional book ID filter"
+                }
+              ]
+            },
+            "description": "List active chapters (optionally filtered by book_id) including per-chapter PDF ingestion token counts."
+          },
+          "response": []
+        },
+        {
+          "name": "Get Chapter Content",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/chapters/content/:chapter_id",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "chapters",
+                "content",
+                ":chapter_id"
+              ],
+              "variable": [
+                {
+                  "key": "chapter_id",
+                  "value": "{{chapter_id}}",
+                  "description": "Chapter ID"
+                }
+              ]
+            },
+            "description": "Return the digitized Markdown + LaTeX + figure URLs content string for a chapter."
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Questions",
+      "item": [
+        {
+          "name": "List Questions",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base_url}}/questions/?page=1&size=20",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "questions",
+                ""
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1",
+                  "description": "1-based page number"
+                },
+                {
+                  "key": "size",
+                  "value": "20",
+                  "description": "Page size"
+                },
+                {
+                  "key": "book_id",
+                  "value": "{{book_id}}",
+                  "description": "Optional book ID filter",
+                  "disabled": true
+                },
+                {
+                  "key": "chapter_id",
+                  "value": "{{chapter_id}}",
+                  "description": "Optional chapter ID filter",
+                  "disabled": true
+                },
+                {
+                  "key": "difficulty",
+                  "value": "medium",
+                  "description": "Optional: easy | medium | hard",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "mcq",
+                  "description": "Optional: mcq | short_answer | long_answer",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "List active questions with pagination and optional book_id, chapter_id, difficulty, and type filters."
+          },
+          "response": []
+        },
+        {
+          "name": "Generate Questions for Chapter",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"chapter_id\": {{chapter_id}}\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/questions/generate",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "questions",
+                "generate"
+              ]
+            },
+            "description": "Generate bulk practice questions (mcq, short_answer, long_answer across easy/medium/hard) from a chapter using AI, save them, and return questions + token usage."
+          },
+          "response": []
+        },
+        {
+          "name": "Export Test PDF",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Class 9 Practice Test\",\n  \"grade\": 9,\n  \"subject\": \"Science\",\n  \"show_answers\": true,\n  \"questions\": [\n    {\n      \"type\": \"mcq\",\n      \"question\": \"If $v = \\\\lambda \\\\times \\\\nu$, what is $v$ when $\\\\lambda = 2\\\\text{ m}$ and $\\\\nu = 170\\\\text{ Hz}$?\\nA. $85\\\\text{ m s}^{-1}$\\nB. $170\\\\text{ m s}^{-1}$\\nC. $340\\\\text{ m s}^{-1}$\\nD. $680\\\\text{ m s}^{-1}$\",\n      \"answer\": \"C. $340\\\\text{ m s}^{-1}$\"\n    },\n    {\n      \"type\": \"short_answer\",\n      \"question\": \"State the relation between frequency $\\\\nu$ and time period $T$.\",\n      \"answer\": \"$\\\\nu = \\\\frac{1}{T}$\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/questions/export-pdf",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "questions",
+                "export-pdf"
+              ]
+            },
+            "description": "Render selected questions into an A4 test paper PDF, upload to S3, and return a 1-hour presigned download URL."
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

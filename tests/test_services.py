@@ -6,14 +6,22 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import HTTPException, UploadFile
 
 from app.enums import QuestionDifficulty, QuestionType
-from app.models import Book, Chapter, Question as QuestionModel
+from app.models import Book, Chapter
+from app.models import Question as QuestionModel
 from app.schemas import (
+    BookIngestionUsage,
+    BookOut,
+    ChapterOut,
+    ChapterTokenUsage,
     GenerateQuestionsRequest,
     GetBooksRequest,
     GetQuestionsRequest,
     IngestBookRequest,
+    IngestBookResponse,
     Question,
+    QuestionOut,
     QuestionSet,
+    TokenUsage,
 )
 from app.services import books_service, chapters_service, questions_service
 
@@ -61,6 +69,17 @@ class FakeAsyncSession:
     def add_all(self, objs):
         self.added_all.extend(objs)
 
+    async def flush(self):
+        next_book_id = 1
+        next_chapter_id = 10
+        for obj in self.added:
+            if isinstance(obj, Book) and getattr(obj, "id", None) is None:
+                obj.id = next_book_id
+                next_book_id += 1
+            elif isinstance(obj, Chapter) and getattr(obj, "id", None) is None:
+                obj.id = next_chapter_id
+                next_chapter_id += 1
+
     async def scalar(self, stmt):
         self.statements.append(stmt)
         return self.scalar_value
@@ -97,7 +116,9 @@ class ExtractTokenUsageTests(unittest.TestCase):
 
     def test_returns_none_tuple_when_no_usage_metadata_found(self):
         self.assertEqual(
-            questions_service._extract_token_usage([SimpleNamespace(usage_metadata=None)]),
+            questions_service._extract_token_usage(
+                [SimpleNamespace(usage_metadata=None)]
+            ),
             (None, None, None, None),
         )
 
@@ -105,18 +126,40 @@ class ExtractTokenUsageTests(unittest.TestCase):
 class BooksServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_ingest_book_persists_book_chapters_and_strips_nul_bytes(self):
         session = FakeAsyncSession()
-        pdf_upload = UploadFile(filename="science.pdf", file=io.BytesIO(b"%PDF-1.4\n..."))
+        pdf_upload = UploadFile(
+            filename="science.pdf", file=io.BytesIO(b"%PDF-1.4\n...")
+        )
         fake_doc = MagicMock()
         fake_doc.__len__.return_value = 4
         toc = [("Ch 1", 0)]
         book_map = [("Ch\x00 1", "Water boils at $100^{\\circ}\\text{C}$\x00.")]
+        usage = BookIngestionUsage(
+            input_tokens=1000,
+            output_tokens=200,
+            cached_tokens=300,
+            total_tokens=1200,
+            toc=TokenUsage(
+                input_tokens=200, output_tokens=40, cached_tokens=0, total_tokens=240
+            ),
+            chapters=[
+                ChapterTokenUsage(
+                    name="Ch 1",
+                    start_page=1,
+                    end_page=4,
+                    input_tokens=800,
+                    output_tokens=160,
+                    cached_tokens=300,
+                    total_tokens=960,
+                )
+            ],
+        )
 
         with (
             patch("app.services.books_service.pymupdf.open", return_value=fake_doc),
             patch("app.services.books_service.validate_pdf") as mock_validate,
             patch(
                 "app.services.books_service.parse_pdf_with_ai",
-                new=AsyncMock(return_value=(toc, book_map)),
+                new=AsyncMock(return_value=(toc, book_map, usage)),
             ) as mock_parse,
             patch("app.services.books_service.AsyncSessionLocal", return_value=session),
         ):
@@ -129,26 +172,60 @@ class BooksServiceTests(unittest.IsolatedAsyncioTestCase):
         mock_parse.assert_awaited_once()
         fake_doc.close.assert_called_once()
         self.assertTrue(res.success)
-        self.assertEqual(res.data, toc)
+        self.assertIsInstance(res.data, IngestBookResponse)
+        assert res.data is not None
+        self.assertEqual(res.data.book_id, 1)
+        self.assertEqual(res.data.toc, toc)
+        self.assertEqual(res.data.input_tokens, 1000)
+        self.assertEqual(res.data.output_tokens, 200)
+        self.assertEqual(res.data.cached_tokens, 300)
+        self.assertEqual(res.data.total_tokens, 1200)
+        self.assertEqual(res.data.toc_usage, usage.toc)
+        self.assertEqual(len(res.data.chapters), 1)
+        self.assertEqual(res.data.chapters[0].chapter_id, 10)
+        self.assertGreaterEqual(res.data.response_time_ms, 0)
         self.assertTrue(session.committed)
         self.assertEqual(len(session.added), 2)
         book_row, chapter_row = session.added
         self.assertIsInstance(book_row, Book)
-        self.assertEqual((book_row.name, book_row.subject, book_row.grade), ("Science 8", "Science", 8))
+        self.assertEqual(
+            (book_row.name, book_row.subject, book_row.grade),
+            ("Science 8", "Science", 8),
+        )
+        self.assertEqual(
+            (
+                book_row.input_tokens,
+                book_row.output_tokens,
+                book_row.cached_tokens,
+                book_row.total_tokens,
+            ),
+            (1000, 200, 300, 1200),
+        )
         self.assertIsInstance(chapter_row, Chapter)
         self.assertEqual(chapter_row.name, "Ch 1")
         self.assertEqual(chapter_row.content, "Water boils at $100^{\\circ}\\text{C}$.")
+        self.assertEqual(
+            (
+                chapter_row.input_tokens,
+                chapter_row.output_tokens,
+                chapter_row.cached_tokens,
+                chapter_row.total_tokens,
+            ),
+            (800, 160, 300, 960),
+        )
 
     async def test_get_books_applies_filters_and_pagination(self):
         books = [Book(id=2, name="Science", subject="Science", grade=8)]
         session = FakeAsyncSession(scalars_items=books)
 
-        with patch("app.services.books_service.AsyncSessionLocal", return_value=session):
+        with patch(
+            "app.services.books_service.AsyncSessionLocal", return_value=session
+        ):
             res = await books_service.get_books(
                 GetBooksRequest(page=2, size=5, subject="Science", grade=8)
             )
 
-        self.assertEqual(res.data, books)
+        self.assertEqual(res.data, [BookOut.model_validate(b) for b in books])
         sql = str(session.statements[0].compile(compile_kwargs={"literal_binds": True}))
         self.assertIn("books.subject = 'Science'", sql)
         self.assertIn("books.grade = 8", sql)
@@ -159,16 +236,20 @@ class ChaptersServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_get_chapters_filters_by_book_id_and_orders_asc(self):
         chps = [Chapter(id=1, name="Light", content="...", book_id=1)]
         session = FakeAsyncSession(scalars_items=chps)
-        with patch("app.services.chapters_service.AsyncSessionLocal", return_value=session):
+        with patch(
+            "app.services.chapters_service.AsyncSessionLocal", return_value=session
+        ):
             res = await chapters_service.get_chapters(1)
-        self.assertEqual(res.data, chps)
+        self.assertEqual(res.data, [ChapterOut.model_validate(c) for c in chps])
         sql = str(session.statements[0].compile(compile_kwargs={"literal_binds": True}))
         self.assertIn("chapters.book_id = 1", sql)
         self.assertIn("ORDER BY chapters.id ASC", sql)
 
     async def test_get_chapter_text_returns_empty_string_when_missing(self):
         session = FakeAsyncSession(scalar_value=None)
-        with patch("app.services.chapters_service.AsyncSessionLocal", return_value=session):
+        with patch(
+            "app.services.chapters_service.AsyncSessionLocal", return_value=session
+        ):
             text = await chapters_service.get_chapter_text(99)
         self.assertEqual(text, "")
 
@@ -176,36 +257,53 @@ class ChaptersServiceTests(unittest.IsolatedAsyncioTestCase):
 class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_generate_raises_404_when_chapter_text_is_empty(self):
         with (
-            patch("app.services.questions_service.chapters_service.get_chapter_text", new=AsyncMock(return_value="   ")),
+            patch(
+                "app.services.questions_service.chapters_service.get_chapter_text",
+                new=AsyncMock(return_value="   "),
+            ),
             patch("app.services.questions_service.chat_agent.agent") as mock_agent,
+            self.assertRaises(HTTPException) as ctx,
         ):
-            with self.assertRaises(HTTPException) as ctx:
-                await questions_service.generate(GenerateQuestionsRequest(chapter_id=10))
+            await questions_service.generate(GenerateQuestionsRequest(chapter_id=10))
         self.assertEqual(ctx.exception.status_code, 404)
         mock_agent.ainvoke.assert_not_called()
 
     async def test_generate_wraps_ai_errors_as_502(self):
-        mock_agent = SimpleNamespace(ainvoke=AsyncMock(side_effect=RuntimeError("quota exceeded")))
+        mock_agent = SimpleNamespace(
+            ainvoke=AsyncMock(side_effect=RuntimeError("quota exceeded"))
+        )
         with (
-            patch("app.services.questions_service.chapters_service.get_chapter_text", new=AsyncMock(return_value="Light text")),
+            patch(
+                "app.services.questions_service.chapters_service.get_chapter_text",
+                new=AsyncMock(return_value="Light text"),
+            ),
             patch("app.services.questions_service.chat_agent.agent", mock_agent),
+            self.assertRaises(HTTPException) as ctx,
         ):
-            with self.assertRaises(HTTPException) as ctx:
-                await questions_service.generate(GenerateQuestionsRequest(chapter_id=10))
+            await questions_service.generate(GenerateQuestionsRequest(chapter_id=10))
         self.assertEqual(ctx.exception.status_code, 502)
         self.assertIn("quota exceeded", ctx.exception.detail)
 
     async def test_generate_raises_502_when_structured_response_missing(self):
-        mock_agent = SimpleNamespace(ainvoke=AsyncMock(return_value={"messages": [], "structured_response": None}))
+        mock_agent = SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value={"messages": [], "structured_response": None}
+            )
+        )
         with (
-            patch("app.services.questions_service.chapters_service.get_chapter_text", new=AsyncMock(return_value="Light text")),
+            patch(
+                "app.services.questions_service.chapters_service.get_chapter_text",
+                new=AsyncMock(return_value="Light text"),
+            ),
             patch("app.services.questions_service.chat_agent.agent", mock_agent),
+            self.assertRaises(HTTPException) as ctx,
         ):
-            with self.assertRaises(HTTPException) as ctx:
-                await questions_service.generate(GenerateQuestionsRequest(chapter_id=10))
+            await questions_service.generate(GenerateQuestionsRequest(chapter_id=10))
         self.assertEqual(ctx.exception.status_code, 502)
 
-    async def test_generate_sanitizes_nul_bytes_persists_questions_and_returns_metrics(self):
+    async def test_generate_sanitizes_nul_bytes_persists_questions_and_returns_metrics(
+        self,
+    ):
         q1 = Question(
             difficulty=QuestionDifficulty.EASY,
             type=QuestionType.MCQ,
@@ -229,13 +327,21 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
         session = FakeAsyncSession()
 
         with (
-            patch("app.services.questions_service.chapters_service.get_chapter_text", new=AsyncMock(return_value="Acetone boils at 56 C.")),
+            patch(
+                "app.services.questions_service.chapters_service.get_chapter_text",
+                new=AsyncMock(return_value="Acetone boils at 56 C."),
+            ),
             patch("app.services.questions_service.chat_agent.agent", mock_agent),
-            patch("app.services.questions_service.AsyncSessionLocal", return_value=session),
+            patch(
+                "app.services.questions_service.AsyncSessionLocal", return_value=session
+            ),
         ):
-            res = await questions_service.generate(GenerateQuestionsRequest(chapter_id=40))
+            res = await questions_service.generate(
+                GenerateQuestionsRequest(chapter_id=40)
+            )
 
         self.assertTrue(res.success)
+        assert res.data is not None
         self.assertEqual(len(res.data.questions), 1)
         self.assertNotIn("\x00", res.data.questions[0].question)
         self.assertNotIn("\x00", res.data.questions[0].answer)
@@ -253,9 +359,14 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("\x00", saved.answer)
 
         invoked_payload = mock_agent.ainvoke.await_args.args[0]
-        self.assertIn("<chapter>\nAcetone boils at 56 C.\n</chapter>", invoked_payload["messages"][0]["content"])
+        self.assertIn(
+            "<chapter>\nAcetone boils at 56 C.\n</chapter>",
+            invoked_payload["messages"][0]["content"],
+        )
 
-    async def test_get_questions_applies_book_chapter_difficulty_type_and_pagination(self):
+    async def test_get_questions_applies_book_chapter_difficulty_type_and_pagination(
+        self,
+    ):
         items = [
             QuestionModel(
                 id=5,
@@ -268,7 +379,9 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
         ]
         session = FakeAsyncSession(scalars_items=items)
 
-        with patch("app.services.questions_service.AsyncSessionLocal", return_value=session):
+        with patch(
+            "app.services.questions_service.AsyncSessionLocal", return_value=session
+        ):
             res = await questions_service.get_questions(
                 GetQuestionsRequest(
                     page=3,
@@ -280,7 +393,7 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
                 )
             )
 
-        self.assertEqual(res.data, items)
+        self.assertEqual(res.data, [QuestionOut.model_validate(q) for q in items])
         sql = str(session.statements[0].compile(compile_kwargs={"literal_binds": True}))
         self.assertIn("JOIN chapters", sql)
         self.assertIn("chapters.book_id = 2", sql)
@@ -288,6 +401,51 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("questions.difficulty = 'hard'", sql)
         self.assertIn("questions.type = 'long_answer'", sql)
         self.assertIn("LIMIT 10 OFFSET 20", sql)
+
+    def test_repair_latex_control_chars_recovers_json_escaped_commands(self):
+        from app.services.text_utils import repair_latex_control_chars
+
+        corrupted = (
+            "Find speed ($v$), frequency ($\nu$), and wavelength ($\r{l}ambda$):\n"
+            "A. $v = \x0crac{\nu}{\x08eta}$ at $340\text{ m s}^{-1}$ and $\nu_0$\n"
+            "B. $v = \nu \times \rho$\n"
+            "Note: keep normal\nline breaks and \\lambda untouched."
+        )
+        repaired = repair_latex_control_chars(corrupted)
+        self.assertIn(r"($\nu$)", repaired)
+        self.assertIn(r"($\lambda$)", repaired)
+        self.assertIn(r"\frac{\nu}{\beta}", repaired)
+        self.assertIn(r"\text{ m s}^{-1}", repaired)
+        self.assertIn(r"$\nu_0$", repaired)
+        self.assertIn(r"\times \rho", repaired)
+        self.assertIn("keep normal\nline breaks", repaired)
+
+    def test_upload_image_and_get_url_returns_unsigned_url(self):
+        from app.services import s3_service
+
+        fake_s3 = MagicMock()
+        fake_s3.generate_presigned_url.return_value = (
+            "https://signed.example/test.pdf?X-Amz-Signature=abc"
+        )
+        with (
+            patch.object(s3_service, "_s3", fake_s3),
+            patch.object(
+                s3_service.settings,
+                "AWS_ENDPOINT_URL_S3",
+                "https://storage.example.com/",
+            ),
+            patch.object(s3_service.settings, "BUCKET_NAME", "uploads"),
+        ):
+            img_url = s3_service.upload_image_and_get_url(b"\x89PNG\r\n\x1a\n")
+            pdf_url = s3_service.upload_pdf_and_get_url(b"%PDF-1.4")
+
+        self.assertRegex(
+            img_url,
+            r"^https://storage\.example\.com/uploads/chapters/images/[0-9a-f]{32}\.png$",
+        )
+        self.assertNotIn("X-Amz-", img_url)
+        fake_s3.generate_presigned_url.assert_called_once()
+        self.assertEqual(pdf_url, "https://signed.example/test.pdf?X-Amz-Signature=abc")
 
 
 if __name__ == "__main__":

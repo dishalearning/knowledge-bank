@@ -26,7 +26,9 @@ async def get_questions(
 
 
 @router.post("/generate")
-async def generate(req: GenerateQuestionsRequest) -> GlobalResponse[GenerateQuestionsResponse]:
+async def generate(
+    req: GenerateQuestionsRequest,
+) -> GlobalResponse[GenerateQuestionsResponse]:
     return await questions_service.generate(req)
 
 

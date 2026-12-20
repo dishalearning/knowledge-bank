@@ -36,6 +36,7 @@ htmlcov/
 *.sqlite3
 *.db
 uploads/
+evals/reports/
 
 # Editors / IDE
 .vscode/

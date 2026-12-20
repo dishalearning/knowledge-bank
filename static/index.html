@@ -10,7 +10,12 @@
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/static/styles.css?v=22" />
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css"
+      crossorigin="anonymous"
+    />
+    <link rel="stylesheet" href="/static/styles.css?v=23" />
   </head>
   <body>
     <div id="kbRoot" class="kb" data-theme="light">
@@ -215,10 +220,6 @@
                   Read Chapter Text
                 </button>
 
-                <button id="generateChapterBtn" type="button" class="btn primary hidden">
-                  Generate Questions
-                </button>
-
                 <label class="field" for="qbDifficultySelect">
                   Difficulty
                   <select id="qbDifficultySelect">
@@ -404,6 +405,9 @@
       </div>
     </div>
 
-    <script src="/static/app.js?v=23"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" crossorigin="anonymous"></script>
+    <script src="/static/app.js?v=27"></script>
   </body>
 </html>

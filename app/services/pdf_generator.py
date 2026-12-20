@@ -1,19 +1,20 @@
 from pathlib import Path
-import re
 from typing import Any
 
 from jinja2 import Template
 
 from app.enums import QuestionType
+from app.regexes import LINE_OPT_RE
 from app.schemas import GenerateTestPdfRequest, TestQuestionItem
 from app.services.s3_service import upload_pdf_and_get_url
+from app.services.text_utils import repair_latex_control_chars
 
 BASE = Path(__file__).resolve().parents[2]
 TEMPLATE_FILENAME = "test_template.html"
 
-template = Template((BASE / TEMPLATE_FILENAME).read_text(encoding="utf-8"), autoescape=True)
-
-_LINE_OPT_RE = re.compile(r"^\s*(?:\(([A-Ea-e])\)|([A-Ea-e])[.)])\s+(.+?)\s*$")
+template = Template(
+    (BASE / TEMPLATE_FILENAME).read_text(encoding="utf-8"), autoescape=True
+)
 
 
 def _split_mcq_question(text: str) -> tuple[str, list[str]]:
@@ -24,7 +25,7 @@ def _split_mcq_question(text: str) -> tuple[str, list[str]]:
     options: list[str] = []
 
     for idx, line in enumerate(lines):
-        match = _LINE_OPT_RE.match(line)
+        match = LINE_OPT_RE.match(line)
         if match:
             if first_opt_idx is None:
                 first_opt_idx = idx
@@ -52,7 +53,7 @@ def _choose_option_cols(options: list[str]) -> int:
 
 def _format_question(item: TestQuestionItem) -> dict[str, Any]:
     """Prepare a validated question item for template rendering."""
-    text = item.question.strip()
+    text = repair_latex_control_chars(item.question).strip()
     options: list[str] = []
     option_cols = 2
 
@@ -66,7 +67,7 @@ def _format_question(item: TestQuestionItem) -> dict[str, Any]:
         "question": text,
         "options": options,
         "option_cols": option_cols,
-        "answer": item.answer.strip(),
+        "answer": repair_latex_control_chars(item.answer).strip(),
     }
 
 
@@ -89,5 +90,6 @@ def generate_pdf_for_test(req: GenerateTestPdfRequest) -> str:
 
     html = render_test_html(req)
     pdf_bytes = HTML(string=html).write_pdf()
+    if pdf_bytes is None:
+        raise RuntimeError("WeasyPrint returned empty PDF bytes")
     return upload_pdf_and_get_url(pdf_bytes)
-    

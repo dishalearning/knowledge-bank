@@ -1,5 +1,3 @@
-
-
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,4 +12,5 @@ class Settings(BaseSettings):
     AWS_REGION: str
     BUCKET_NAME: str
 
-settings = Settings()
+
+settings = Settings()  # type: ignore[call-arg]

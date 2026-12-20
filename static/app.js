@@ -81,7 +81,6 @@ const el = {
   qbBookSelect: document.getElementById('qbBookSelect'),
   qbChapterSelect: document.getElementById('qbChapterSelect'),
   readChapterBtn: document.getElementById('readChapterBtn'),
-  generateChapterBtn: document.getElementById('generateChapterBtn'),
   qbDifficultySelect: document.getElementById('qbDifficultySelect'),
   qbTypeSelect: document.getElementById('qbTypeSelect'),
   qbClearFiltersBtn: document.getElementById('qbClearFiltersBtn'),
@@ -144,13 +143,106 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-function formatInlineText(str) {
-  return escapeHtml(str)
-    .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+function isSafeUrl(url) {
+  const trimmed = String(url || '').trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/') || trimmed.startsWith('#')) return true;
+  try {
+    const parsed = new URL(trimmed, window.location.origin);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
-function formatProseHtml(text) {
+const LATEX_N_CMD_SRC =
+  '(?:u|eq|e|abla|otin|i|ot|sim|mid|parallel|cong|less|gtr|leq|geq|vdash|vDash|leftarrow|rightarrow|Leftarrow|Rightarrow|leftrightarrow|Leftrightarrow|atural|ewline)(?![A-Za-z])';
+const LATEX_N_CMD_RE = new RegExp(`\\n(?=${LATEX_N_CMD_SRC})`, 'g');
+const LATEX_T_GLOBAL_RE = /\t(?=(?:ext|imes|heta|au|frac|riangle|herefore|extstyle)(?![A-Za-z]))/g;
+const LATEX_MATH_REPAIR_RE = new RegExp(
+  `(\\$\\$[\\s\\S]+?\\$\\$|\\\\\\[[\\s\\S]+?\\\\\\]|\\\\\\([\\s\\S]+?\\\\\\)|\\$(?:[^\\n$]|\\n(?=${LATEX_N_CMD_SRC}))+?\\$)`,
+  'g',
+);
+
+function repairBrokenLatexControlChars(text) {
+  let cleaned = String(text || '').replace(/\x00/g, '').replace(/\r\n/g, '\n');
+  cleaned = cleaned.replace(/\x0c(?=[A-Za-z])/g, '\\f').replace(/\x0c/g, '');
+  cleaned = cleaned.replace(/\x08(?=[A-Za-z])/g, '\\b').replace(/\x08/g, '');
+  cleaned = cleaned.replace(/\r\{l\}ambda/g, '\\lambda');
+  cleaned = cleaned.replace(/\r(?=[A-Za-z])/g, '\\r').replace(/\r/g, ' ');
+  cleaned = cleaned.replace(LATEX_T_GLOBAL_RE, '\\t');
+  cleaned = cleaned.replace(LATEX_MATH_REPAIR_RE, (span) =>
+    span.replace(/\t(?=[A-Za-z])/g, '\\t').replace(LATEX_N_CMD_RE, '\\n'),
+  );
+  return cleaned;
+}
+
+function protectMathExpressions(text) {
+  const repaired = repairBrokenLatexControlChars(text);
+  const tokens = [];
+  const pattern = /(```[\s\S]*?```|`[^`\n]+`|\\\$|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)([^\n$]+?)\$)/g;
+  const output = repaired.replace(pattern, (match) => {
+    if (match.startsWith('`') || match === '\\$') {
+      return match;
+    }
+    let displayMode = false;
+    let expr = match;
+    if (match.startsWith('$$') && match.endsWith('$$')) {
+      displayMode = true;
+      expr = match.slice(2, -2);
+    } else if (match.startsWith('\\[') && match.endsWith('\\]')) {
+      displayMode = true;
+      expr = match.slice(2, -2);
+    } else if (match.startsWith('\\(') && match.endsWith('\\)')) {
+      expr = match.slice(2, -2);
+    } else if (match.startsWith('$') && match.endsWith('$')) {
+      expr = match.slice(1, -1);
+    }
+    const idx = tokens.length;
+    tokens.push({ expr: expr.trim(), displayMode });
+    return `@@KBMATH_${idx}@@`;
+  });
+  return { output, tokens };
+}
+
+function restoreMathExpressions(html, tokens) {
+  if (!tokens.length) return html;
+  return String(html).replace(/@@KBMATH_(\d+)@@/g, (_, idxStr) => {
+    const item = tokens[Number(idxStr)];
+    if (!item) return '';
+    if (typeof window !== 'undefined' && window.katex && typeof window.katex.renderToString === 'function') {
+      try {
+        return window.katex.renderToString(item.expr, {
+          displayMode: item.displayMode,
+          throwOnError: false,
+          trust: false,
+        });
+      } catch {
+        // Fallback below if KaTeX throws
+      }
+    }
+    return item.displayMode
+      ? `<div class="math-fallback-block">${escapeHtml(item.expr)}</div>`
+      : `<span class="math-fallback">${escapeHtml(item.expr)}</span>`;
+  });
+}
+
+function fallbackInlineMarkdown(str) {
+  return escapeHtml(str)
+    .replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_, alt, url) =>
+      isSafeUrl(url) ? `<img src="${escapeHtml(url)}" alt="${alt}" loading="lazy" />` : alt
+    )
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label, url) =>
+      isSafeUrl(url)
+        ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+        : label
+    )
+    .replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+}
+
+function fallbackMarkdownToHtml(text) {
   const blocks = String(text || '').replace(/\r\n/g, '\n').split(/\n{2,}/);
   return blocks
     .map((block) => {
@@ -160,27 +252,95 @@ function formatProseHtml(text) {
         const inner = trimmed.replace(/^```[^\n]*\n?/, '').replace(/```$/, '');
         return `<pre><code>${escapeHtml(inner)}</code></pre>`;
       }
-
+      if (/^---+$|^\*\*\*+$/.test(trimmed)) {
+        return '<hr />';
+      }
       const lines = trimmed.split('\n');
+      if (lines.length === 1) {
+        const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+        if (hMatch) {
+          const level = hMatch[1].length;
+          return `<h${level}>${fallbackInlineMarkdown(hMatch[2])}</h${level}>`;
+        }
+      }
+      if (lines.length >= 2 && lines[0].includes('|') && /^\s*\|?[\s:-]+\|/.test(lines[1])) {
+        const splitRow = (line) =>
+          line
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((c) => c.trim());
+        const headers = splitRow(lines[0]);
+        const bodyRows = lines.slice(2).map(splitRow);
+        const thead = `<thead><tr>${headers.map((h) => `<th>${fallbackInlineMarkdown(h)}</th>`).join('')}</tr></thead>`;
+        const tbody = `<tbody>${bodyRows
+          .map((row) => `<tr>${row.map((cell) => `<td>${fallbackInlineMarkdown(cell)}</td>`).join('')}</tr>`)
+          .join('')}</tbody>`;
+        return `<table>${thead}${tbody}</table>`;
+      }
+      if (lines.every((l) => /^\s*>\s?/.test(l))) {
+        const inner = lines.map((l) => fallbackInlineMarkdown(l.replace(/^\s*>\s?/, ''))).join('<br>');
+        return `<blockquote><p>${inner}</p></blockquote>`;
+      }
       if (lines.every((l) => /^\d+\.\s+/.test(l.trim()))) {
-        const items = lines
-          .map((l) => `<li>${formatInlineText(l.trim().replace(/^\d+\.\s+/, ''))}</li>`)
-          .join('');
+        const items = lines.map((l) => `<li>${fallbackInlineMarkdown(l.trim().replace(/^\d+\.\s+/, ''))}</li>`).join('');
         return `<ol>${items}</ol>`;
       }
       if (lines.every((l) => /^[-*]\s+/.test(l.trim()))) {
-        const items = lines
-          .map((l) => `<li>${formatInlineText(l.trim().replace(/^[-*]\s+/, ''))}</li>`)
-          .join('');
+        const items = lines.map((l) => `<li>${fallbackInlineMarkdown(l.trim().replace(/^[-*]\s+/, ''))}</li>`).join('');
         return `<ul>${items}</ul>`;
       }
-      return `<p>${lines.map(formatInlineText).join('<br>')}</p>`;
+      return `<p>${lines.map(fallbackInlineMarkdown).join('<br>')}</p>`;
     })
     .join('');
 }
 
+function sanitizeRenderedHtml(rawHtml) {
+  if (typeof window !== 'undefined' && window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+    return window.DOMPurify.sanitize(rawHtml, {
+      USE_PROFILES: { html: true },
+      ADD_ATTR: ['target', 'rel', 'loading'],
+    });
+  }
+  return rawHtml;
+}
+
+function renderMarkdownHtml(text) {
+  const { output, tokens } = protectMathExpressions(text);
+  let html;
+  if (typeof window !== 'undefined' && window.marked && typeof window.marked.parse === 'function') {
+    html = window.marked.parse(output, { gfm: true, breaks: true });
+  } else {
+    html = fallbackMarkdownToHtml(output);
+  }
+  html = sanitizeRenderedHtml(html);
+  html = html.replace(/<table([\s\S]*?)<\/table>/g, '<div class="md-table-wrap"><table$1</table></div>');
+  return restoreMathExpressions(html, tokens);
+}
+
+function renderInlineMarkdownHtml(str) {
+  const { output, tokens } = protectMathExpressions(str);
+  let html;
+  if (typeof window !== 'undefined' && window.marked && typeof window.marked.parseInline === 'function') {
+    html = window.marked.parseInline(output, { gfm: true });
+  } else {
+    html = fallbackInlineMarkdown(output);
+  }
+  html = sanitizeRenderedHtml(html);
+  return restoreMathExpressions(html, tokens);
+}
+
+function formatInlineText(str) {
+  return renderInlineMarkdownHtml(str);
+}
+
+function formatProseHtml(text) {
+  return renderMarkdownHtml(text);
+}
+
 function parseQuestionAndOptions(text, type) {
-  const raw = String(text || '').replace(/\r\n/g, '\n').trim();
+  const raw = repairBrokenLatexControlChars(text).trim();
   if (type !== 'mcq') {
     return { stem: raw, options: null };
   }
@@ -785,8 +945,6 @@ function renderFilters() {
 
   const selectedChapter = getSelectedFilterChapter();
   el.readChapterBtn.classList.toggle('hidden', !selectedChapter);
-  el.generateChapterBtn.classList.toggle('hidden', !selectedChapter);
-  el.generateChapterBtn.disabled = state.generating || !selectedChapter;
 
   el.qbDifficultySelect.value = state.qbFilters.difficulty;
   el.qbTypeSelect.value = state.qbFilters.type;
@@ -913,89 +1071,182 @@ function renderBankView() {
 
   el.generatingPanel.classList.toggle('hidden', !state.generating);
 
-  // Per-chapter token usage table (shown only for the latest generate response)
+  // Per-chapter token usage tables (persisted PDF ingestion tokens + latest question generation batch)
+  const selectedBook = getSelectedBook();
+  const selectedChapter = getSelectedFilterChapter();
+  const bookChapters =
+    selectedBook && Array.isArray(state.chaptersByBook[Number(selectedBook.id)])
+      ? state.chaptersByBook[Number(selectedBook.id)]
+      : [];
+  const ingestionChapters = (selectedChapter ? [selectedChapter] : bookChapters).filter(
+    (c) => c.total_tokens != null || c.input_tokens != null || c.output_tokens != null,
+  );
+  const showIngestionUsage = !state.generating && (ingestionChapters.length > 0 || (selectedBook && selectedBook.total_tokens != null));
+
   const batchChapters = state.generationBatch.filter(
     (c) => c.total_tokens != null || c.input_tokens != null || c.output_tokens != null,
   );
-  const showUsagePanel = !state.generating && batchChapters.length > 0;
+  const showBatchUsage = !state.generating && batchChapters.length > 0;
+  const showUsagePanel = showIngestionUsage || showBatchUsage;
   el.chapterUsagePanel.classList.toggle('hidden', !showUsagePanel);
+
   if (showUsagePanel) {
-    let totalIn = 0;
-    let totalOut = 0;
-    let totalCached = 0;
-    let totalAll = 0;
-    let totalMs = 0;
-    let hasCached = false;
-    let hasMs = false;
+    const sections = [];
 
-    const rowsHtml = batchChapters
-      .map((c) => {
-        totalIn += Number(c.input_tokens || 0);
-        totalOut += Number(c.output_tokens || 0);
-        if (c.cached_tokens != null) {
-          hasCached = true;
-          totalCached += Number(c.cached_tokens || 0);
-        }
-        totalAll += Number(c.total_tokens || 0);
-        if (c.response_time_ms != null) {
-          hasMs = true;
-          totalMs += Number(c.response_time_ms || 0);
-        }
-        const info = `${c.summary.total} (${formatSummaryLine(c.summary)})`;
-        return `
-          <tr>
-            <td>${escapeHtml(c.name)}</td>
-            <td>${escapeHtml(info)}</td>
-            <td>${formatNumber(c.input_tokens)}</td>
-            <td>${formatNumber(c.output_tokens)}</td>
-            <td>${formatNumber(c.cached_tokens)}</td>
-            <td><strong>${formatNumber(c.total_tokens)}</strong></td>
-            <td>${formatDuration(c.response_time_ms)}</td>
-          </tr>
-        `;
-      })
-      .join('');
+    if (showIngestionUsage) {
+      let ingIn = 0;
+      let ingOut = 0;
+      let ingCached = 0;
+      let ingAll = 0;
+      const ingRows = ingestionChapters
+        .map((c) => {
+          ingIn += Number(c.input_tokens || 0);
+          ingOut += Number(c.output_tokens || 0);
+          ingCached += Number(c.cached_tokens || 0);
+          ingAll += Number(c.total_tokens || 0);
+          return `
+            <tr>
+              <td>${escapeHtml(c.name)}</td>
+              <td>${formatNumber(c.input_tokens)}</td>
+              <td>${formatNumber(c.output_tokens)}</td>
+              <td>${formatNumber(c.cached_tokens)}</td>
+              <td><strong>${formatNumber(c.total_tokens)}</strong></td>
+            </tr>
+          `;
+        })
+        .join('');
 
-    const footerRow =
-      batchChapters.length > 1
+      const bookHasTotals = !selectedChapter && selectedBook && selectedBook.total_tokens != null;
+      const headerTotal = bookHasTotals ? selectedBook.total_tokens : ingAll;
+      const ingFooter = bookHasTotals
         ? `
           <tfoot>
             <tr>
-              <td>Total (${batchChapters.length} chapters)</td>
-              <td>—</td>
-              <td>${formatNumber(totalIn)}</td>
-              <td>${formatNumber(totalOut)}</td>
-              <td>${hasCached ? formatNumber(totalCached) : '—'}</td>
-              <td>${formatNumber(totalAll)}</td>
-              <td>${hasMs ? formatDuration(totalMs) : '—'}</td>
+              <td>Book Total (incl. TOC)</td>
+              <td>${formatNumber(selectedBook.input_tokens)}</td>
+              <td>${formatNumber(selectedBook.output_tokens)}</td>
+              <td>${formatNumber(selectedBook.cached_tokens)}</td>
+              <td>${formatNumber(selectedBook.total_tokens)}</td>
             </tr>
           </tfoot>
         `
-        : '';
+        : ingestionChapters.length > 1
+          ? `
+            <tfoot>
+              <tr>
+                <td>Total (${ingestionChapters.length} chapters)</td>
+                <td>${formatNumber(ingIn)}</td>
+                <td>${formatNumber(ingOut)}</td>
+                <td>${formatNumber(ingCached)}</td>
+                <td>${formatNumber(ingAll)}</td>
+              </tr>
+            </tfoot>
+          `
+          : '';
 
-    el.chapterUsagePanel.innerHTML = `
-      <div class="usage-header">
-        <h2 class="panel-heading">Token Usage by Chapter</h2>
-        <span class="usage-total">Total: <strong>${formatNumber(totalAll)}</strong> tokens</span>
-      </div>
-      <div class="usage-table-wrap">
-        <table class="usage-table">
-          <thead>
+      sections.push(`
+        <div class="usage-header">
+          <h2 class="panel-heading">PDF Ingestion Tokens by Chapter</h2>
+          <span class="usage-total">Total: <strong>${formatNumber(headerTotal)}</strong> tokens</span>
+        </div>
+        <div class="usage-table-wrap">
+          <table class="usage-table">
+            <thead>
+              <tr>
+                <th>Chapter</th>
+                <th>Input</th>
+                <th>Output</th>
+                <th>Cached</th>
+                <th>Total Tokens</th>
+              </tr>
+            </thead>
+            <tbody>${ingRows}</tbody>
+            ${ingFooter}
+          </table>
+        </div>
+      `);
+    }
+
+    if (showBatchUsage) {
+      let totalIn = 0;
+      let totalOut = 0;
+      let totalCached = 0;
+      let totalAll = 0;
+      let totalMs = 0;
+      let hasCached = false;
+      let hasMs = false;
+
+      const rowsHtml = batchChapters
+        .map((c) => {
+          totalIn += Number(c.input_tokens || 0);
+          totalOut += Number(c.output_tokens || 0);
+          if (c.cached_tokens != null) {
+            hasCached = true;
+            totalCached += Number(c.cached_tokens || 0);
+          }
+          totalAll += Number(c.total_tokens || 0);
+          if (c.response_time_ms != null) {
+            hasMs = true;
+            totalMs += Number(c.response_time_ms || 0);
+          }
+          const info = `${c.summary.total} (${formatSummaryLine(c.summary)})`;
+          return `
             <tr>
-              <th>Chapter</th>
-              <th>Generated</th>
-              <th>Input</th>
-              <th>Output</th>
-              <th>Cached</th>
-              <th>Total Tokens</th>
-              <th>Time</th>
+              <td>${escapeHtml(c.name)}</td>
+              <td>${escapeHtml(info)}</td>
+              <td>${formatNumber(c.input_tokens)}</td>
+              <td>${formatNumber(c.output_tokens)}</td>
+              <td>${formatNumber(c.cached_tokens)}</td>
+              <td><strong>${formatNumber(c.total_tokens)}</strong></td>
+              <td>${formatDuration(c.response_time_ms)}</td>
             </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-          ${footerRow}
-        </table>
-      </div>
-    `;
+          `;
+        })
+        .join('');
+
+      const footerRow =
+        batchChapters.length > 1
+          ? `
+            <tfoot>
+              <tr>
+                <td>Total (${batchChapters.length} chapters)</td>
+                <td>—</td>
+                <td>${formatNumber(totalIn)}</td>
+                <td>${formatNumber(totalOut)}</td>
+                <td>${hasCached ? formatNumber(totalCached) : '—'}</td>
+                <td>${formatNumber(totalAll)}</td>
+                <td>${hasMs ? formatDuration(totalMs) : '—'}</td>
+              </tr>
+            </tfoot>
+          `
+          : '';
+
+      sections.push(`
+        <div class="usage-header">
+          <h2 class="panel-heading">Question Generation Tokens by Chapter</h2>
+          <span class="usage-total">Total: <strong>${formatNumber(totalAll)}</strong> tokens</span>
+        </div>
+        <div class="usage-table-wrap">
+          <table class="usage-table">
+            <thead>
+              <tr>
+                <th>Chapter</th>
+                <th>Generated</th>
+                <th>Input</th>
+                <th>Output</th>
+                <th>Cached</th>
+                <th>Total Tokens</th>
+                <th>Time</th>
+              </tr>
+            </thead>
+            <tbody>${rowsHtml}</tbody>
+            ${footerRow}
+          </table>
+        </div>
+      `);
+    }
+
+    el.chapterUsagePanel.innerHTML = sections.join('');
   }
 
   const filtersActive = hasActiveFilters();
@@ -1122,22 +1373,19 @@ function renderReader() {
   }
 
   const words = state.readerContent.trim() ? state.readerContent.trim().split(/\s+/).length : 0;
-  el.artifactMeta.textContent = `Chapter #${state.readerChapter.id} · ${words.toLocaleString()} words`;
+  const chTokens = state.readerChapter.total_tokens;
+  const tokenMeta =
+    chTokens != null
+      ? ` · ${formatNumber(chTokens)} ingestion tokens (${formatNumber(state.readerChapter.input_tokens)} in · ${formatNumber(state.readerChapter.output_tokens)} out · ${formatNumber(state.readerChapter.cached_tokens)} cached)`
+      : '';
+  el.artifactMeta.textContent = `Chapter #${state.readerChapter.id} · ${words.toLocaleString()} words${tokenMeta}`;
 
   if (!state.readerContent.trim()) {
     el.artifactBody.innerHTML = '<p class="reader-body-note">No extracted text is stored for this chapter yet.</p>';
     return;
   }
 
-  const paragraphs = state.readerContent
-    .replace(/\r\n/g, '\n')
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-  el.artifactBody.innerHTML = paragraphs
-    .map((p) => `<p>${escapeHtml(p).replace(/\n/g, '<br>')}</p>`)
-    .join('');
+  el.artifactBody.innerHTML = `<div class="md-content">${renderMarkdownHtml(state.readerContent)}</div>`;
 }
 
 function renderAll() {
@@ -1228,11 +1476,6 @@ el.qbClearFiltersBtn.addEventListener('click', () => {
 el.readChapterBtn.addEventListener('click', () => {
   const ch = getSelectedFilterChapter();
   if (ch) openReader(ch);
-});
-
-el.generateChapterBtn.addEventListener('click', () => {
-  const ch = getSelectedFilterChapter();
-  if (ch) generateForChapter(ch);
 });
 
 el.retryGenerateBtn.addEventListener('click', () => {
@@ -1428,8 +1671,12 @@ el.ingestForm.addEventListener('submit', async (e) => {
 
   try {
     const prevIds = new Set(state.books.map((b) => b.id));
-    await apiJson('/books/ingest', { method: 'POST', body: fd });
+    const ingestPayload = await apiJson('/books/ingest', { method: 'POST', body: fd });
+    const ingestData = ingestPayload && ingestPayload.data ? ingestPayload.data : {};
     state.uploadSteps[0].status = 'done';
+    if (ingestData.total_tokens != null) {
+      state.uploadSteps[0].meta = `${formatNumber(ingestData.total_tokens)} tokens (${formatNumber(ingestData.input_tokens)} in · ${formatNumber(ingestData.output_tokens)} out · ${formatNumber(ingestData.cached_tokens)} cached)`;
+    }
     state.uploadSteps[1].status = 'active';
     renderUploadView();
 

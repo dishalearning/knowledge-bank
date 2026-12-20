@@ -13,13 +13,15 @@ async def get_chapters(book_id: int | None) -> GlobalResponse[list[ChapterOut]]:
             .order_by(Chapter.id.asc())
         )
         chps = (await s.scalars(stmt)).all()
-        return GlobalResponse(data=chps)
+        return GlobalResponse(data=[ChapterOut.model_validate(c) for c in chps])
 
 
 async def get_chapter_text(chapter_id: int) -> str:
     """Return stored plain text for a chapter."""
     async with AsyncSessionLocal() as s:
-        stmt = select(Chapter.content).where(Chapter.is_active.is_(True), Chapter.id == chapter_id)
+        stmt = select(Chapter.content).where(
+            Chapter.is_active.is_(True), Chapter.id == chapter_id
+        )
         return (await s.scalar(stmt)) or ""
 
 
