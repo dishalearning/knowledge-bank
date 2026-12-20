@@ -297,7 +297,7 @@
                 "export-pdf"
               ]
             },
-            "description": "Render selected questions into an A4 test paper PDF, upload to S3, and return a 1-hour presigned download URL."
+            "description": "Render selected questions into an A4 test paper PDF, upload to S3, and return the PDF URL."
           },
           "response": []
         }

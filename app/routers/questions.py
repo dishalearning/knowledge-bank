@@ -36,6 +36,8 @@ async def generate(
 async def export_pdf(req: GenerateTestPdfRequest) -> GlobalResponse[str]:
     try:
         pdf_url = await asyncio.to_thread(pdf_generator.generate_pdf_for_test, req)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.exception("PDF generation failed for title %r", req.title)
         raise HTTPException(

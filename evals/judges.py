@@ -176,7 +176,9 @@ async def judge_question_set(
         "- mcq_unambiguity_rate (0.0-1.0): fraction of sampled MCQs that have exactly ONE clearly correct answer and plausible distractors.\n"
         "- difficulty_alignment_score (1-5): whether easy/medium/hard labels match cognitive demand.\n"
         "- chapter_span_coverage: whether questions span 'opening_only', 'partial', or 'full_chapter'.\n"
-        "- flagged_issues: list any hallucinated, ambiguous, or diagram-dependent questions (note: questions that embed an exact ![caption](url) image from <chapter> are valid and self-contained).\n\n"
+        "- flagged_issues: list any hallucinated, ambiguous, missing textbook worked-examples/exercises, "
+        "maths essay prompts ('Explain what X is' instead of solving), or diagram-dependent questions "
+        "(note: questions that embed an exact ![caption](url) image from <chapter> are valid and self-contained).\n\n"
         f"<chapter>\n{chapter_text[:120000]}\n</chapter>\n\n"
         f"<sampled_questions>\n{json.dumps(serialized, ensure_ascii=False, indent=2)}\n</sampled_questions>"
     )

@@ -31,6 +31,8 @@ MAX_CHAPTER_BATCH_PAGES = 10
 CHAPTER_CONCURRENCY = 4
 MAX_FILE_POLL_ATTEMPTS = 60
 FILE_POLL_INTERVAL_SECONDS = 1.0
+MAX_GEMINI_ATTEMPTS = 3
+RETRY_BACKOFF_SECONDS = 1.5
 FIGURE_DPI = 200
 
 logger = logging.getLogger(__name__)
@@ -187,6 +189,11 @@ class _UsageAccumulator:
         )
 
 
+def _is_non_retryable_client_error(exc: Exception) -> bool:
+    code = getattr(exc, "code", None)
+    return isinstance(code, int) and 400 <= code < 500 and code not in (408, 429)
+
+
 async def _generate_structured_for_pdf[SchemaT: BaseModel](
     client: genai.Client,
     *,
@@ -197,26 +204,46 @@ async def _generate_structured_for_pdf[SchemaT: BaseModel](
     schema_cls: type[SchemaT],
     usage: _UsageAccumulator | None = None,
 ) -> SchemaT:
-    try:
-        async with _uploaded_pdf(client, pdf_bytes, display_name) as uploaded:
-            response = await client.aio.models.generate_content(
-                model=settings.GEMINI_MODEL,
-                contents=[uploaded, user_prompt],
-                config=types.GenerateContentConfig(
-                    system_instruction=system_prompt,
-                    response_mime_type="application/json",
-                    response_schema=schema_cls,
-                    temperature=0.1,
-                ),
+    response: object | None = None
+    for attempt in range(1, MAX_GEMINI_ATTEMPTS + 1):
+        try:
+            async with _uploaded_pdf(client, pdf_bytes, display_name) as uploaded:
+                response = await client.aio.models.generate_content(
+                    model=settings.GEMINI_MODEL,
+                    contents=[uploaded, user_prompt],
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_prompt,
+                        response_mime_type="application/json",
+                        response_schema=schema_cls,
+                        temperature=0.1,
+                    ),
+                )
+            break
+        except HTTPException:
+            raise
+        except Exception as exc:
+            if _is_non_retryable_client_error(exc) or attempt >= MAX_GEMINI_ATTEMPTS:
+                logger.exception("Gemini PDF parsing failed for %s", display_name)
+                raise HTTPException(
+                    status.HTTP_502_BAD_GATEWAY,
+                    f"AI PDF parsing failed: {exc}",
+                ) from exc
+            delay = RETRY_BACKOFF_SECONDS * (2 ** (attempt - 1))
+            logger.warning(
+                "Transient error during Gemini PDF parsing for %s (attempt %d/%d): %s; retrying in %.1fs",
+                display_name,
+                attempt,
+                MAX_GEMINI_ATTEMPTS,
+                exc,
+                delay,
             )
-    except HTTPException:
-        raise
-    except Exception as exc:
-        logger.exception("Gemini PDF parsing failed for %s", display_name)
+            await asyncio.sleep(delay)
+
+    if response is None:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            f"AI PDF parsing failed: {exc}",
-        ) from exc
+            f"AI did not return a response for {display_name}.",
+        )
 
     raw_usage = getattr(response, "usage_metadata", None)
     if raw_usage is not None:

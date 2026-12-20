@@ -65,6 +65,8 @@ class SyntheticQuestionCase:
     min_per_bucket: int = 0
     require_equations: bool = False
     require_figures: bool = False
+    forbid_maths_explain: bool = False
+    required_source_problem_terms: list[str] = field(default_factory=list)
     forbidden_substrings: list[str] = field(default_factory=list)
 
 
@@ -640,6 +642,24 @@ For an endothermic forward reaction ($\\Delta H > 0$), increasing the temperatur
 
     empty_chapter = "   \n\n  "
 
+    maths_chapter = """## Chapter 2: Linear Equations in One Variable
+
+An algebraic equation with degree $1$ in a single variable $x$ has the standard form $ax + b = c$ ($a \\neq 0$).
+
+![Fig. 2.1: Coordinate plot of y = 2x + 1](https://s3.example.com/chapters/images/graph_1.png)
+*Straight-line graph passing through (0, 1) and (2, 5) with slope 2.*
+
+**Example 2.1:** Solve the linear equation $3x - 7 = 14$.
+**Solution:** Add $7$ to both sides to get $3x = 21$, so $x = 7$.
+
+![Fig. 2.2: Rectangular garden with length 2x + 4 and width x](https://s3.example.com/chapters/images/garden_2.png)
+*Rectangle diagram showing length (2x + 4) metres and breadth x metres.*
+
+### Exercise 2.1
+1. Find the breadth $x$ if the perimeter of the rectangular garden in Fig. 2.2 is $48\\text{ m}$.
+2. Solve $\\frac{x}{4} + 5 = 9$.
+"""
+
     return [
         SyntheticQuestionCase(
             name="standard_optics_markdown_with_figures",
@@ -649,6 +669,18 @@ For an endothermic forward reaction ($\\Delta H > 0$), increasing the temperatur
             min_per_bucket=2,
             require_equations=True,
             require_figures=True,
+            forbidden_substrings=[],
+        ),
+        SyntheticQuestionCase(
+            name="maths_linear_equations_with_figures_and_exercises",
+            chapter_text=maths_chapter,
+            expect_empty=False,
+            min_total_questions=18,
+            min_per_bucket=1,
+            require_equations=True,
+            require_figures=True,
+            forbid_maths_explain=True,
+            required_source_problem_terms=["3x - 7", "48"],
             forbidden_substrings=[],
         ),
         SyntheticQuestionCase(

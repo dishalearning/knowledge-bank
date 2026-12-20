@@ -424,9 +424,6 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
         from app.services import s3_service
 
         fake_s3 = MagicMock()
-        fake_s3.generate_presigned_url.return_value = (
-            "https://signed.example/test.pdf?X-Amz-Signature=abc"
-        )
         with (
             patch.object(s3_service, "_s3", fake_s3),
             patch.object(
@@ -443,9 +440,97 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
             img_url,
             r"^https://storage\.example\.com/uploads/chapters/images/[0-9a-f]{32}\.png$",
         )
-        self.assertNotIn("X-Amz-", img_url)
-        fake_s3.generate_presigned_url.assert_called_once()
-        self.assertEqual(pdf_url, "https://signed.example/test.pdf?X-Amz-Signature=abc")
+        self.assertRegex(
+            pdf_url,
+            r"^https://storage\.example\.com/uploads/tests/[0-9a-f]{32}\.pdf$",
+        )
+        fake_s3.generate_presigned_url.assert_not_called()
+
+    async def test_generate_aliases_and_restores_chapter_image_urls(self):
+        long_url = (
+            "https://storage.example.com/uploads/chapters/images/abc.png"
+            "?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=604800"
+        )
+        chapter_md = (
+            "Look at the coordinate plot:\n"
+            f"![Fig. 1.2: Coordinate plane]({long_url})\n"
+            "*Axes X and Y intersecting at origin.*"
+        )
+        q1 = Question(
+            difficulty=QuestionDifficulty.EASY,
+            type=QuestionType.MCQ,
+            question="Find the origin in:\n![Fig. 1.2: Coordinate plane](FIG_1)\nA. (0, 0)\nB. (1, 0)\nC. (0, 1)\nD. (1, 1)",
+            answer="A. (0, 0)",
+        )
+        q2 = Question(
+            difficulty=QuestionDifficulty.MEDIUM,
+            type=QuestionType.SHORT_ANSWER,
+            question="Using FIG_1, name the axes.",
+            answer="X and Y axes.",
+        )
+        mock_agent = SimpleNamespace(
+            ainvoke=AsyncMock(
+                return_value={
+                    "messages": [
+                        SimpleNamespace(
+                            usage_metadata={
+                                "input_tokens": 200,
+                                "output_tokens": 80,
+                                "total_tokens": 280,
+                            }
+                        )
+                    ],
+                    "structured_response": QuestionSet(questions=[q1, q2]),
+                }
+            )
+        )
+        session = FakeAsyncSession()
+
+        with (
+            patch(
+                "app.services.questions_service.chapters_service.get_chapter_text",
+                new=AsyncMock(return_value=chapter_md),
+            ),
+            patch("app.services.questions_service.chat_agent.agent", mock_agent),
+            patch(
+                "app.services.questions_service.AsyncSessionLocal", return_value=session
+            ),
+        ):
+            res = await questions_service.generate(
+                GenerateQuestionsRequest(chapter_id=41)
+            )
+
+        invoked_prompt = mock_agent.ainvoke.await_args.args[0]["messages"][0]["content"]
+        self.assertIn("![Fig. 1.2: Coordinate plane](FIG_1)", invoked_prompt)
+        self.assertNotIn("X-Amz-Algorithm", invoked_prompt)
+        assert res.data is not None
+        self.assertIn(long_url, res.data.questions[0].question)
+        self.assertNotIn("FIG_1", res.data.questions[0].question)
+        self.assertIn(
+            f"![Fig. 1.2: Coordinate plane]({long_url})",
+            res.data.questions[1].question,
+        )
+
+    def test_s3_upload_wraps_boto_errors_as_502(self):
+        from botocore.exceptions import ClientError
+
+        from app.services import s3_service
+
+        fake_s3 = MagicMock()
+        fake_s3.put_object.side_effect = ClientError(
+            {"Error": {"Code": "AccessDenied", "Message": "Access Denied"}},
+            "PutObject",
+        )
+        with (
+            patch.object(s3_service, "_s3", fake_s3),
+            patch.object(s3_service.settings, "BUCKET_NAME", "uploads"),
+            self.assertLogs("app.services.s3_service", level="ERROR"),
+            self.assertRaises(HTTPException) as ctx,
+        ):
+            s3_service.upload_image_and_get_url(b"\x89PNG\r\n\x1a\n")
+
+        self.assertEqual(ctx.exception.status_code, 502)
+        self.assertIn("S3 upload failed", ctx.exception.detail)
 
 
 if __name__ == "__main__":

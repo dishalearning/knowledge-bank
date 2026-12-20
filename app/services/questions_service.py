@@ -17,7 +17,11 @@ from app.schemas import (
     QuestionSet,
 )
 from app.services import chapters_service, chat_agent
-from app.services.text_utils import repair_latex_control_chars
+from app.services.text_utils import (
+    alias_markdown_images,
+    repair_latex_control_chars,
+    restore_markdown_images,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -60,7 +64,8 @@ async def generate(
             status.HTTP_404_NOT_FOUND,
             f"No readable content found for chapter {req.chapter_id}.",
         )
-    user_content = f"<chapter>\n{chapter_text}\n</chapter>\n\n"
+    prompt_chapter_text, image_aliases = alias_markdown_images(chapter_text)
+    user_content = f"<chapter>\n{prompt_chapter_text}\n</chapter>\n\n"
 
     try:
         result = await chat_agent.agent.ainvoke(
@@ -89,9 +94,13 @@ async def generate(
 
     for q in structured_response.questions:
         if q.question:
-            q.question = repair_latex_control_chars(q.question)
+            q.question = repair_latex_control_chars(
+                restore_markdown_images(q.question, image_aliases)
+            )
         if q.answer:
-            q.answer = repair_latex_control_chars(q.answer)
+            q.answer = repair_latex_control_chars(
+                restore_markdown_images(q.answer, image_aliases)
+            )
 
     if structured_response.questions:
         async with AsyncSessionLocal() as s, s.begin():

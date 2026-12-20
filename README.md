@@ -24,7 +24,7 @@ Knowledge Bank uploads textbook PDFs, runs a two-pass Gemini Table of Contents e
 > [!IMPORTANT]
 > - **Seven env vars are required at boot:** [`app/config.py`](app/config.py) has defaults only for `GEMINI_MODEL` (`gemini-3.5-flash-lite`); `GEMINI_API_KEY`, `DATABASE_URL`, and all five S3 variables must be set in `.env`.
 > - **Database schema & migrations:** [`main.py`](main.py) runs `Base.metadata.create_all` at startup (creates missing tables, does not alter existing columns); `alembic` is listed in `pyproject.toml`, though no `alembic/` migrations exist yet.
-> - **Unsigned image URLs vs. signed PDFs:** [`upload_image_and_get_url()`](app/services/s3_service.py) stores unsigned URLs (`{AWS_ENDPOINT_URL_S3}/{BUCKET_NAME}/chapters/images/<uuid>.png`) in chapter/question Markdown, so public `GetObject` read access is required on that prefix; exported test PDFs use 1-hour presigned URLs.
+> - **Public S3 bucket URLs:** [`s3_service.py`](app/services/s3_service.py) returns unsigned public URLs (`{AWS_ENDPOINT_URL_S3}/{BUCKET_NAME}/...`) for uploaded chapter images and exported test PDFs, so public `GetObject` read access is required on `BUCKET_NAME`.
 
 ## ✨ Features
 
@@ -34,7 +34,7 @@ Knowledge Bank uploads textbook PDFs, runs a two-pass Gemini Table of Contents e
 | 🖼️ **PyMuPDF Figure Cropping** | Refines Gemini `0..1000` `bbox_2d` boxes using vector drawings, raster bounds, and edge-text guards (`200` DPI PNG), expanding `[[FIGURE:<id>]]` at most once per figure. |
 | 🧮 **LaTeX Recovery & Rendering** | Repairs JSON control-character slips (`\frac`, `\times`, `\nu`, `\lambda`, etc.) in [`text_utils.py`](app/services/text_utils.py) and renders Markdown + KaTeX + `DOMPurify` in [`app.js`](static/app.js). |
 | 🧠 **Bulk Question Generation** | Generates structured `QuestionSet` items grounded strictly in `<chapter>` with verbatim embedded `![caption](url)` figures and balanced LaTeX. |
-| 📑 **Test Paper PDF Export** | Renders selected questions and optional answer keys via [`test_template.html`](test_template.html) + WeasyPrint and returns a 1-hour presigned S3 PDF URL. |
+| 📑 **Test Paper PDF Export** | Renders selected questions and optional answer keys via [`test_template.html`](test_template.html) + WeasyPrint and returns the uploaded S3 PDF URL. |
 | 🧪 **AI Eval Suite** | Benchmarks TOC detection, chapter recall, LaTeX, duplicate figures, figure bbox IoU/edge bleed, question generation, and LLM-as-a-Judge quality ([`evals/`](evals)). |
 
 ## 🏗 Architecture
@@ -124,7 +124,7 @@ All endpoints wrap responses in `GlobalResponse[T]` (`success`, `data`, `error`,
 |---|---|---|---|
 | `GET` | `/questions/` | Query: `page` (`1`), `size` (`20`), `chapter_id`, `book_id`, `difficulty` (`easy`\|`medium`\|`hard`), `type` (`mcq`\|`short_answer`\|`long_answer`) | `list[QuestionOut]` (`id`, `chapter_id`, `difficulty`, `type`, `question`, `answer`) |
 | `POST` | `/questions/generate` | JSON `GenerateQuestionsRequest`: `chapter_id` (`int`) | `GenerateQuestionsResponse` (`questions`, `input_tokens`, `output_tokens`, `cached_tokens`, `total_tokens`, `response_time_ms`) |
-| `POST` | `/questions/export-pdf` | JSON `GenerateTestPdfRequest`: `title`, `grade`, `subject`, `show_answers` (`true`), `questions` | `str` (1-hour presigned S3 PDF URL) |
+| `POST` | `/questions/export-pdf` | JSON `GenerateTestPdfRequest`: `title`, `grade`, `subject`, `show_answers` (`true`), `questions` | `str` (uploaded S3 PDF URL) |
 
 </details>
 
