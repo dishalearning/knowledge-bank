@@ -1,6 +1,6 @@
 from typing import Any, Generic, TypeVar
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.enums import QuestionDifficulty, QuestionType
 
@@ -14,7 +14,13 @@ class GlobalResponse(BaseModel, Generic[T]):
     data: T | None = None
     error: Any = None
     trace_id: str | None = None
-    
+
+
+class TokenUsage(BaseModel):
+    input_tokens: int | None = None
+    output_tokens: int | None = None
+    cached_tokens: int | None = None
+    total_tokens: int | None = None
 
 
 ### books
@@ -25,19 +31,39 @@ class GetBooksRequest(BaseModel):
     subject: str | None = None
     grade: int | None = None
     
-class BookOut(BaseModel):
+class BookOut(TokenUsage):
     model_config = ConfigDict(from_attributes=True)
     
     id: int
     name: str
     subject: str | None = None
     grade: int | None = None
-    
-    
+
+
+class ChapterTokenUsage(TokenUsage):
+    chapter_id: int | None = None
+    name: str
+    start_page: int
+    end_page: int
+
+
+class BookIngestionUsage(TokenUsage):
+    toc: TokenUsage | None = None
+    chapters: list[ChapterTokenUsage] = Field(default_factory=list)
+
+
 class IngestBookRequest(BaseModel):
     name: str
     subject: str | None = None
     grade: int | None = None
+
+
+class IngestBookResponse(TokenUsage):
+    book_id: int | None = None
+    toc: list[tuple[str, int]]
+    toc_usage: TokenUsage | None = None
+    chapters: list[ChapterTokenUsage] = Field(default_factory=list)
+    response_time_ms: int
 
 
 class TocChapter(BaseModel):
@@ -69,7 +95,7 @@ class ExtractedChapterChunk(BaseModel):
 class GetChaptersRequest(BaseModel):
     book_id: int | None = None
     
-class ChapterOut(BaseModel):
+class ChapterOut(TokenUsage):
     model_config = ConfigDict(from_attributes=True)
     
     id: int
@@ -91,11 +117,7 @@ class GenerateQuestionsRequest(BaseModel):
     chapter_id: int
 
 
-class GenerateQuestionsResponse(QuestionSet):
-    input_tokens: int | None = None
-    output_tokens: int | None = None
-    cached_tokens: int | None = None
-    total_tokens: int | None = None
+class GenerateQuestionsResponse(QuestionSet, TokenUsage):
     response_time_ms: int
     
 class QuestionOut(BaseModel):

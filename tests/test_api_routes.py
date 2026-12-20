@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -9,10 +11,13 @@ from app.enums import QuestionDifficulty, QuestionType
 from app.schemas import (
     BookOut,
     ChapterOut,
+    ChapterTokenUsage,
     GenerateQuestionsResponse,
     GlobalResponse,
+    IngestBookResponse,
     Question,
     QuestionOut,
+    TokenUsage,
 )
 
 
@@ -36,7 +41,18 @@ class ApiRoutesTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn(ctype, res.headers.get("content-type", ""))
 
     async def test_get_books_passes_query_params_and_returns_global_response(self):
-        sample = [BookOut(id=1, name="Science", subject="Physics", grade=8)]
+        sample = [
+            BookOut(
+                id=1,
+                name="Science",
+                subject="Physics",
+                grade=8,
+                input_tokens=1000,
+                output_tokens=200,
+                cached_tokens=100,
+                total_tokens=1200,
+            )
+        ]
         mock_get = AsyncMock(return_value=GlobalResponse(data=sample))
         with patch("app.routers.books.books_service.get_books", mock_get):
             res = await self.client.get("/books/?page=2&size=5&subject=Physics&grade=8")
@@ -44,12 +60,48 @@ class ApiRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(res.status_code, 200)
         body = res.json()
         self.assertTrue(body["success"])
-        self.assertEqual(body["data"], [{"id": 1, "name": "Science", "subject": "Physics", "grade": 8}])
+        self.assertEqual(
+            body["data"],
+            [
+                {
+                    "id": 1,
+                    "name": "Science",
+                    "subject": "Physics",
+                    "grade": 8,
+                    "input_tokens": 1000,
+                    "output_tokens": 200,
+                    "cached_tokens": 100,
+                    "total_tokens": 1200,
+                }
+            ],
+        )
         called_params = mock_get.await_args.args[0]
         self.assertEqual((called_params.page, called_params.size, called_params.subject, called_params.grade), (2, 5, "Physics", 8))
 
     async def test_post_books_ingest_parses_multipart_and_validates_required_fields(self):
-        mock_ingest = AsyncMock(return_value=GlobalResponse(data=[("Ch 1", 0), ("Ch 2", 4)]))
+        ingest_resp = IngestBookResponse(
+            book_id=1,
+            toc=[("Ch 1", 0), ("Ch 2", 4)],
+            input_tokens=500,
+            output_tokens=120,
+            cached_tokens=50,
+            total_tokens=620,
+            toc_usage=TokenUsage(input_tokens=100, output_tokens=20, cached_tokens=0, total_tokens=120),
+            chapters=[
+                ChapterTokenUsage(
+                    chapter_id=10,
+                    name="Ch 1",
+                    start_page=1,
+                    end_page=4,
+                    input_tokens=400,
+                    output_tokens=100,
+                    cached_tokens=50,
+                    total_tokens=500,
+                )
+            ],
+            response_time_ms=250,
+        )
+        mock_ingest = AsyncMock(return_value=GlobalResponse(data=ingest_resp))
         with patch("app.routers.books.books_service.ingest_book", mock_ingest):
             res = await self.client.post(
                 "/books/ingest",
@@ -57,7 +109,36 @@ class ApiRoutesTests(unittest.IsolatedAsyncioTestCase):
                 data={"name": "Science 8", "subject": "Science", "grade": "8"},
             )
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.json()["data"], [["Ch 1", 0], ["Ch 2", 4]])
+        self.assertEqual(
+            res.json()["data"],
+            {
+                "book_id": 1,
+                "toc": [["Ch 1", 0], ["Ch 2", 4]],
+                "input_tokens": 500,
+                "output_tokens": 120,
+                "cached_tokens": 50,
+                "total_tokens": 620,
+                "toc_usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 20,
+                    "cached_tokens": 0,
+                    "total_tokens": 120,
+                },
+                "chapters": [
+                    {
+                        "chapter_id": 10,
+                        "name": "Ch 1",
+                        "start_page": 1,
+                        "end_page": 4,
+                        "input_tokens": 400,
+                        "output_tokens": 100,
+                        "cached_tokens": 50,
+                        "total_tokens": 500,
+                    }
+                ],
+                "response_time_ms": 250,
+            },
+        )
 
         missing_name = await self.client.post(
             "/books/ingest",
@@ -77,7 +158,19 @@ class ApiRoutesTests(unittest.IsolatedAsyncioTestCase):
             r_text = await self.client.get("/chapters/content/3")
 
         self.assertEqual(r_list.status_code, 200)
-        self.assertEqual(r_list.json()["data"], [{"id": 3, "name": "Light"}])
+        self.assertEqual(
+            r_list.json()["data"],
+            [
+                {
+                    "id": 3,
+                    "name": "Light",
+                    "input_tokens": None,
+                    "output_tokens": None,
+                    "cached_tokens": None,
+                    "total_tokens": None,
+                }
+            ],
+        )
         mock_chps.assert_awaited_once_with(9)
 
         self.assertEqual(r_text.status_code, 200)
@@ -172,6 +265,27 @@ class ApiRoutesTests(unittest.IsolatedAsyncioTestCase):
             },
         )
         self.assertEqual(bad_type.status_code, 422)
+
+    async def test_postman_collection_covers_all_openapi_routes(self):
+        collection_path = Path(__file__).resolve().parent.parent / "apis" / "knowledge-bank.postman_collection.json"
+        self.assertTrue(collection_path.is_file())
+        data = json.loads(collection_path.read_text(encoding="utf-8"))
+        self.assertIn("collection/v2.1.0", data["info"]["schema"])
+
+        covered: set[tuple[str, str]] = set()
+        for folder in data["item"]:
+            for item in folder["item"]:
+                req = item["request"]
+                method = req["method"].lower()
+                raw_path = "/" + "/".join(req["url"]["path"]).replace(":chapter_id", "{chapter_id}")
+                covered.add((method, raw_path))
+
+        expected = {
+            (method.lower(), path)
+            for path, ops in main.app.openapi()["paths"].items()
+            for method in ops.keys()
+        }
+        self.assertEqual(covered, expected)
 
 
 if __name__ == "__main__":

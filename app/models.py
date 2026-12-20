@@ -20,6 +20,10 @@ class Book(DefaultMixin, Base):
     name: Mapped[str] = mapped_column(String(50))
     grade: Mapped[int] = mapped_column(nullable=True)
     subject: Mapped[str] = mapped_column(String(50), nullable=True)
+    input_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    cached_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(nullable=True)
 
     chapters: Mapped[list["Chapter"]] = relationship(back_populates="book")
 
@@ -30,6 +34,10 @@ class Chapter(DefaultMixin, Base):
     name: Mapped[str] = mapped_column(String(200))
     content: Mapped[str] = mapped_column(Text)
     book_id: Mapped[int] = mapped_column(ForeignKey("books.id"))
+    input_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    cached_tokens: Mapped[int | None] = mapped_column(nullable=True)
+    total_tokens: Mapped[int | None] = mapped_column(nullable=True)
 
     book: Mapped["Book"] = relationship(back_populates="chapters")
     questions: Mapped[list["Question"]] = relationship(back_populates="chapter")

@@ -23,6 +23,7 @@ def _upload_bytes_and_get_url(
     extension: str = "pdf",
     content_type: ContentType = ContentType.PDF,
     expires_in: int = 3600,
+    presigned: bool = True,
 ) -> str:
     ext = extension.lstrip(".")
     key = f"{path}/{uuid.uuid4().hex}.{ext}"
@@ -33,6 +34,10 @@ def _upload_bytes_and_get_url(
         Body=data,
         ContentType=content_type.value,
     )
+
+    if not presigned:
+        endpoint = settings.AWS_ENDPOINT_URL_S3.rstrip("/")
+        return f"{endpoint}/{settings.BUCKET_NAME}/{key}"
 
     return _s3.generate_presigned_url(
         "get_object",
@@ -48,6 +53,7 @@ def upload_pdf_and_get_url(pdf_bytes: bytes, path="tests") -> str:
         extension="pdf",
         content_type=ContentType.PDF,
         expires_in=3600,
+        presigned=True,
     )
 
 
@@ -57,5 +63,5 @@ def upload_image_and_get_url(image_bytes: bytes, path: str = "chapters/images") 
         path=path,
         extension="png",
         content_type=ContentType.PNG,
-        expires_in=604800,
+        presigned=False,
     )

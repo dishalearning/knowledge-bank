@@ -15,6 +15,7 @@ from app.schemas import (
     QuestionSet,
 )
 from app.services import chapters_service, chat_agent
+from app.services.text_utils import repair_latex_control_chars
 
 logger = logging.getLogger(__name__)
 
@@ -79,9 +80,9 @@ async def generate(req: GenerateQuestionsRequest) -> GlobalResponse[GenerateQues
 
     for q in structured_response.questions:
         if q.question:
-            q.question = q.question.replace("\x00", "")
+            q.question = repair_latex_control_chars(q.question)
         if q.answer:
-            q.answer = q.answer.replace("\x00", "")
+            q.answer = repair_latex_control_chars(q.answer)
 
     if structured_response.questions:
         async with AsyncSessionLocal() as s, s.begin():
