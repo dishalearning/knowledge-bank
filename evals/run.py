@@ -21,6 +21,11 @@ from app.schemas import (
     TocChapter,
 )
 from app.services import chat_agent, pdf_parser
+from app.services.text_utils import (
+    alias_markdown_images,
+    repair_latex_control_chars,
+    restore_markdown_images,
+)
 from evals.datasets import (
     build_multi_batch_chapter_fixture,
     build_ncert_maths_2chp_fixture,
@@ -401,18 +406,28 @@ async def _run_live_question_evals(
             continue
 
         t0 = time.perf_counter()
+        prompt_text, image_aliases = alias_markdown_images(case.chapter_text)
         result = await chat_agent.agent.ainvoke(
             {
                 "messages": [
                     {
                         "role": "user",
-                        "content": f"<chapter>\n{case.chapter_text}\n</chapter>\n\n",
+                        "content": f"<chapter>\n{prompt_text}\n</chapter>\n\n",
                     }
                 ]
             }
         )
         elapsed_ms = round((time.perf_counter() - t0) * 1000)
         q_set = result["structured_response"]
+        for q in q_set.questions:
+            if q.question:
+                q.question = repair_latex_control_chars(
+                    restore_markdown_images(q.question, image_aliases)
+                )
+            if q.answer:
+                q.answer = repair_latex_control_chars(
+                    restore_markdown_images(q.answer, image_aliases)
+                )
         _save_case_json(case_dir, "questions.json", q_set.model_dump(mode="json"))
 
         rep = grade_question_set(
@@ -424,6 +439,8 @@ async def _run_live_question_evals(
             min_per_bucket=case.min_per_bucket,
             require_equations=case.require_equations,
             require_figures=case.require_figures,
+            forbid_maths_explain=case.forbid_maths_explain,
+            required_source_problem_terms=case.required_source_problem_terms,
             forbidden_substrings=case.forbidden_substrings,
         )
         rep.metadata["latency_ms"] = elapsed_ms
@@ -515,17 +532,27 @@ async def _run_live_e2e_eval(
 
     if book_map:
         first_title, first_content = book_map[0]
+        prompt_text, image_aliases = alias_markdown_images(first_content)
         res = await chat_agent.agent.ainvoke(
             {
                 "messages": [
                     {
                         "role": "user",
-                        "content": f"<chapter>\n{first_content}\n</chapter>\n\n",
+                        "content": f"<chapter>\n{prompt_text}\n</chapter>\n\n",
                     }
                 ]
             }
         )
         q_set: QuestionSet = res["structured_response"]
+        for q in q_set.questions:
+            if q.question:
+                q.question = repair_latex_control_chars(
+                    restore_markdown_images(q.question, image_aliases)
+                )
+            if q.answer:
+                q.answer = repair_latex_control_chars(
+                    restore_markdown_images(q.answer, image_aliases)
+                )
         _save_case_json(e2e_dir, "questions.json", q_set.model_dump(mode="json"))
 
         rep = grade_question_set(
@@ -536,6 +563,7 @@ async def _run_live_e2e_eval(
             min_per_bucket=1,
             require_equations=True,
             require_figures=True,
+            forbid_maths_explain=(book.name == "ncert_maths9_2chp"),
         )
         rep.metadata["parse_latency_ms"] = parse_ms
         rep.metadata["artifacts_dir"] = _rel_path(e2e_dir)

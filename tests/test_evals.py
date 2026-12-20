@@ -93,7 +93,7 @@ class EvalHarnessTests(unittest.TestCase):
         self.assertEqual(batch_spec.figures[0].pdf_page_number, 12)
 
         q_cases = build_question_eval_cases()
-        self.assertEqual(len(q_cases), 3)
+        self.assertEqual(len(q_cases), 4)
 
         ncert = build_ncert_maths_2chp_fixture()
         self.assertTrue(ncert.pdf_bytes.startswith(b"%PDF"))
@@ -229,6 +229,60 @@ class EvalHarnessTests(unittest.TestCase):
         }
         self.assertFalse(bad_fig_checks["questions_use_latex_equations"].passed)
         self.assertFalse(bad_fig_checks["figure_urls_verbatim_and_wrapped"].passed)
+
+        maths_explain_q = [
+            Question(
+                difficulty=QuestionDifficulty.EASY,
+                type=QuestionType.LONG_ANSWER,
+                question="Explain what a linear equation in one variable is.",
+                answer="An equation of degree 1.",
+            ),
+            Question(
+                difficulty=QuestionDifficulty.MEDIUM,
+                type=QuestionType.SHORT_ANSWER,
+                question="Solve $2x + 1 = 9$.",
+                answer="$x = 4$.",
+            ),
+        ]
+        maths_checks = {
+            c.name: c
+            for c in grade_question_set(
+                "bad_maths_explain",
+                maths_explain_q,
+                min_total=1,
+                forbid_maths_explain=True,
+                required_source_problem_terms=["3x - 7", "48"],
+            ).checks
+        }
+        self.assertFalse(maths_checks["no_maths_explain_prompts"].passed)
+        self.assertFalse(maths_checks["existing_textbook_problems_included"].passed)
+
+        good_maths_q = [
+            Question(
+                difficulty=QuestionDifficulty.EASY,
+                type=QuestionType.SHORT_ANSWER,
+                question="Solve $3x - 7 = 14$.",
+                answer="$3x = 21 \\implies x = 7$.",
+            ),
+            Question(
+                difficulty=QuestionDifficulty.MEDIUM,
+                type=QuestionType.LONG_ANSWER,
+                question="Find the breadth $x$ if the perimeter is $48\\text{ m}$.",
+                answer="$2((2x + 4) + x) = 48 \\implies x = \\frac{20}{3}\\text{ m}$.",
+            ),
+        ]
+        good_maths_checks = {
+            c.name: c
+            for c in grade_question_set(
+                "good_maths",
+                good_maths_q,
+                min_total=2,
+                forbid_maths_explain=True,
+                required_source_problem_terms=["3x - 7", "48"],
+            ).checks
+        }
+        self.assertTrue(good_maths_checks["no_maths_explain_prompts"].passed)
+        self.assertTrue(good_maths_checks["existing_textbook_problems_included"].passed)
 
     def test_bbox_geometry_checks_catch_bad_crops(self):
         self.assertAlmostEqual(

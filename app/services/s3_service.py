@@ -1,10 +1,15 @@
+import logging
 import uuid
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import BotoCoreError, ClientError
+from fastapi import HTTPException, status
 
 from app.config import settings
 from app.enums import ContentType
+
+logger = logging.getLogger(__name__)
 
 _s3 = boto3.client(
     "s3",
@@ -22,38 +27,36 @@ def _upload_bytes_and_get_url(
     path: str = "tests",
     extension: str = "pdf",
     content_type: ContentType = ContentType.PDF,
-    expires_in: int = 3600,
-    presigned: bool = True,
 ) -> str:
     ext = extension.lstrip(".")
     key = f"{path}/{uuid.uuid4().hex}.{ext}"
 
-    _s3.put_object(
-        Bucket=settings.BUCKET_NAME,
-        Key=key,
-        Body=data,
-        ContentType=content_type.value,
-    )
+    try:
+        _s3.put_object(
+            Bucket=settings.BUCKET_NAME,
+            Key=key,
+            Body=data,
+            ContentType=content_type.value,
+        )
+    except (BotoCoreError, ClientError, OSError) as exc:
+        logger.exception(
+            "S3 upload failed for key %s in bucket %s", key, settings.BUCKET_NAME
+        )
+        raise HTTPException(
+            status.HTTP_502_BAD_GATEWAY,
+            f"S3 upload failed: {exc}",
+        ) from exc
 
-    if not presigned:
-        endpoint = settings.AWS_ENDPOINT_URL_S3.rstrip("/")
-        return f"{endpoint}/{settings.BUCKET_NAME}/{key}"
-
-    return _s3.generate_presigned_url(
-        "get_object",
-        Params={"Bucket": settings.BUCKET_NAME, "Key": key},
-        ExpiresIn=expires_in,
-    )
+    endpoint = settings.AWS_ENDPOINT_URL_S3.rstrip("/")
+    return f"{endpoint}/{settings.BUCKET_NAME}/{key}"
 
 
-def upload_pdf_and_get_url(pdf_bytes: bytes, path="tests") -> str:
+def upload_pdf_and_get_url(pdf_bytes: bytes, path: str = "tests") -> str:
     return _upload_bytes_and_get_url(
         pdf_bytes,
         path=path,
         extension="pdf",
         content_type=ContentType.PDF,
-        expires_in=3600,
-        presigned=True,
     )
 
 
@@ -63,5 +66,4 @@ def upload_image_and_get_url(image_bytes: bytes, path: str = "chapters/images") 
         path=path,
         extension="png",
         content_type=ContentType.PNG,
-        presigned=False,
     )

@@ -3,11 +3,13 @@ import re
 from app.regexes import (
     BACKSPACE_CMD_RE,
     CARRIAGE_RETURN_CMD_RE,
+    FIG_ALIAS_RE,
     FORM_FEED_CMD_RE,
     INLINE_OR_DISPLAY_MATH_RE,
     LATEX_N_CMD_RE,
     LATEX_T_ANY_RE,
     LATEX_T_GLOBAL_RE,
+    MD_ANY_IMAGE_RE,
 )
 
 
@@ -41,3 +43,50 @@ def repair_latex_control_chars(text: str | None) -> str:
     # Inside math spans, repair both \t<cmd> and \n<cmd> (e.g., \times, \theta, \nu, \neq)
     cleaned = INLINE_OR_DISPLAY_MATH_RE.sub(_repair_math_span, cleaned)
     return cleaned
+
+
+def alias_markdown_images(text: str) -> tuple[str, dict[str, tuple[str, str]]]:
+    """Replace long Markdown image URLs with short FIG_k tokens to prevent LLM omission/truncation."""
+    url_to_alias: dict[str, str] = {}
+    aliases: dict[str, tuple[str, str]] = {}
+
+    def _sub(match: re.Match[str]) -> str:
+        alt, url = match.group(1), match.group(2)
+        alias = url_to_alias.get(url)
+        if alias is None:
+            alias = f"FIG_{len(aliases) + 1}"
+            url_to_alias[url] = alias
+            aliases[alias] = (alt, url)
+        return f"![{alt}]({alias})"
+
+    return MD_ANY_IMAGE_RE.sub(_sub, text), aliases
+
+
+def restore_markdown_images(
+    text: str,
+    aliases: dict[str, tuple[str, str]],
+) -> str:
+    """Restore FIG_k aliases back into full verbatim ![caption](url) Markdown images."""
+    if not text or not aliases:
+        return text
+
+    def _sub_wrapped(match: re.Match[str]) -> str:
+        alt, target = match.group(1), match.group(2)
+        entry = aliases.get(target)
+        if entry is None:
+            return match.group(0)
+        orig_alt, real_url = entry
+        chosen_alt = alt.strip() or orig_alt
+        return f"![{chosen_alt}]({real_url})"
+
+    restored = MD_ANY_IMAGE_RE.sub(_sub_wrapped, text)
+
+    def _sub_bare(match: re.Match[str]) -> str:
+        key = match.group(1) or match.group(2)
+        entry = aliases.get(key)
+        if entry is None:
+            return match.group(0)
+        orig_alt, real_url = entry
+        return f"![{orig_alt}]({real_url})"
+
+    return FIG_ALIAS_RE.sub(_sub_bare, restored)

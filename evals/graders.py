@@ -11,6 +11,7 @@ from app.enums import QuestionDifficulty, QuestionType
 from app.regexes import (
     ANY_URL_RE,
     FIGURE_PLACEHOLDER_RE,
+    MATHS_EXPLAIN_START_RE,
     MCQ_ANSWER_RE,
     MCQ_OPTION_RE,
     MD_IMAGE_RE,
@@ -679,6 +680,8 @@ def grade_question_set(
     min_per_bucket: int = 0,
     require_equations: bool = False,
     require_figures: bool = False,
+    forbid_maths_explain: bool = False,
+    required_source_problem_terms: list[str] | None = None,
     forbidden_substrings: list[str] | None = None,
 ) -> EvalReport:
     """Grade structured QuestionSet outputs against tutor.md deterministic constraints."""
@@ -868,12 +871,66 @@ def grade_question_set(
         )
 
     if require_figures and source_urls:
+        embedded_distinct: set[str] = set()
+        for q in questions:
+            embedded_distinct.update(url for _, url in MD_IMAGE_RE.findall(q.question))
+        min_needed = min(len(source_urls) // 2, 4) if len(source_urls) >= 4 else 1
+        fig_ok = embedded_count >= min_needed and len(embedded_distinct) >= min_needed
         checks.append(
             CheckResult(
                 name="questions_include_figures",
-                passed=embedded_count >= 1,
-                score=1.0 if embedded_count >= 1 else 0.0,
-                details=f"embedded_figure_questions={embedded_count}",
+                passed=fig_ok,
+                score=min(1.0, len(embedded_distinct) / max(min_needed, 1)),
+                details=(
+                    f"embedded_figure_questions={embedded_count}, "
+                    f"distinct_urls={len(embedded_distinct)}/{len(source_urls)} (min={min_needed})"
+                ),
+            )
+        )
+
+    if forbid_maths_explain and questions:
+        explain_prompts = [
+            q.question[:60]
+            for q in questions
+            if MATHS_EXPLAIN_START_RE.match(q.question)
+        ]
+        checks.append(
+            CheckResult(
+                name="no_maths_explain_prompts",
+                passed=len(explain_prompts) == 0,
+                score=1.0 - (len(explain_prompts) / len(questions)),
+                details=(
+                    f"explain_prompts={len(explain_prompts)} ({explain_prompts[:2]})"
+                    if explain_prompts
+                    else "problem-solving prompts only"
+                ),
+            )
+        )
+
+    if required_source_problem_terms and questions:
+        combined_qs = _normalize_text(
+            "\n".join(f"{q.question}\n{q.answer}" for q in questions)
+        )
+        matched_terms = [
+            t
+            for t in required_source_problem_terms
+            if _normalize_text(t) in combined_qs
+        ]
+        missing_terms = [
+            t
+            for t in required_source_problem_terms
+            if _normalize_text(t) not in combined_qs
+        ]
+        term_rate = len(matched_terms) / len(required_source_problem_terms)
+        checks.append(
+            CheckResult(
+                name="existing_textbook_problems_included",
+                passed=len(missing_terms) == 0,
+                score=term_rate,
+                details=(
+                    f"{len(matched_terms)}/{len(required_source_problem_terms)}"
+                    + (f" missing={missing_terms}" if missing_terms else "")
+                ),
             )
         )
 

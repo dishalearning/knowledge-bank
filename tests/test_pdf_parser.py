@@ -485,6 +485,38 @@ class TwoPassAiParsingTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("everywhere (Fig. 1.1).", updated)
         self.assertIn(f"\n\n{figure_md}\n\n", updated)
 
+    async def test_transient_upload_read_error_is_retried_and_succeeds(self):
+        pdf_bytes = _make_sample_pdf_bytes(4)
+        client = _make_fake_genai_client(
+            [
+                BookTocExtraction(
+                    toc_found=True,
+                    chapters=[TocChapter(title="Ch 1", start_page=1, end_page=4)],
+                )
+            ]
+        )
+        orig_upload = client.aio.files.upload
+        attempts = 0
+
+        async def flaky_upload(*args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise OSError("simulated httpx2.ReadError")
+            return await orig_upload(*args, **kwargs)
+
+        client.aio.files.upload = AsyncMock(side_effect=flaky_upload)
+        with (
+            pymupdf.open(stream=pdf_bytes, filetype="pdf") as doc,
+            patch.object(pdf_parser, "RETRY_BACKOFF_SECONDS", 0.0),
+        ):
+            chapters = await extract_toc_with_ai(
+                doc, pdf_bytes, client=cast(Any, client)
+            )
+
+        self.assertEqual(attempts, 2)
+        self.assertEqual(len(chapters), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

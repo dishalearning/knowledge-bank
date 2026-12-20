@@ -48,11 +48,16 @@ LINE_OPT_RE = re.compile(r"^\s*(?:\(([A-Ea-e])\)|([A-Ea-e])[.)])\s+(.+?)\s*$")
 MCQ_OPTION_RE = re.compile(r"(?m)^\s*([A-D])\.\s+(.+?)\s*$")
 MCQ_ANSWER_RE = re.compile(r"^\s*([A-D])\.\s*(.+)$", re.DOTALL)
 QUESTION_PREFIX_RE = re.compile(r"^\s*(?:Q\s*\d+[:.\)]|\d+[:.\)])\s+", re.IGNORECASE)
+MATHS_EXPLAIN_START_RE = re.compile(
+    r"^\s*(?:explain|describe|discuss)\b", re.IGNORECASE
+)
 META_REF_RE = re.compile(
     r"\b(?:page\s+\d+|fig(?:ure)?\.?\s+\d+(?:\.\d+)?|table\s+\d+(?:\.\d+)?)\b",
     re.IGNORECASE,
 )
 MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\((https?://[^)\s]+)\)")
+MD_ANY_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+FIG_ALIAS_RE = re.compile(r"\[\[?(FIG_\d+)\]?\]|\b(FIG_\d+)\b")
 ANY_URL_RE = re.compile(r"https?://[^\s)\]>]+")
 
 
