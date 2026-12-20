@@ -12,6 +12,8 @@ dependencies = [
     "jinja2>=3.1.6",
     "langchain>=1.5.2",
     "langchain-google-genai>=4.5.3",
+    "latex2mathml>=3.81.1",
+    "mistune>=3.4.0",
     "psycopg[binary]>=3.3.9",
     "pydantic-settings>=2.16.3",
     "pymupdf>=2.2",
@@ -20,6 +22,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.1.9",
     "uvicorn>=0.54.0",
     "weasyprint>=70.0",
+    "ziamath>=0.13",
 ]
 
 [dependency-groups]

@@ -59,6 +59,12 @@ MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\((https?://[^)\s]+)\)")
 MD_ANY_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
 FIG_ALIAS_RE = re.compile(r"\[\[?(FIG_\d+)\]?\]|\b(FIG_\d+)\b")
 ANY_URL_RE = re.compile(r"https?://[^\s)\]>]+")
+MATH_EXPR_RE = re.compile(
+    r"(```[\s\S]*?```|`[^`\n]+`|\\\$|\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$(?!\s)([^\n$]+?)\$)"
+)
+MATH_PLACEHOLDER_RE = re.compile(r"@@KBMATH_(\d+)@@")
+BARE_LATEX_TEXT_RE = re.compile(r"\\text\{([^{}]*)\}")
+SINGLE_PARAGRAPH_RE = re.compile(r"^\s*<p>([\s\S]*?)</p>\s*$")
 
 
 # ---------------------------------------------------------------------------
