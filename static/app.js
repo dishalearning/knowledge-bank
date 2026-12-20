@@ -308,11 +308,12 @@ function sanitizeRenderedHtml(rawHtml) {
 
 function renderMarkdownHtml(text) {
   const { output, tokens } = protectMathExpressions(text);
+  const cleanedOutput = output.replace(/\\text\{([^{}]*)\}/g, (_, inner) => inner);
   let html;
   if (typeof window !== 'undefined' && window.marked && typeof window.marked.parse === 'function') {
-    html = window.marked.parse(output, { gfm: true, breaks: true });
+    html = window.marked.parse(cleanedOutput, { gfm: true, breaks: true });
   } else {
-    html = fallbackMarkdownToHtml(output);
+    html = fallbackMarkdownToHtml(cleanedOutput);
   }
   html = sanitizeRenderedHtml(html);
   html = html.replace(/<table([\s\S]*?)<\/table>/g, '<div class="md-table-wrap"><table$1</table></div>');
@@ -321,11 +322,12 @@ function renderMarkdownHtml(text) {
 
 function renderInlineMarkdownHtml(str) {
   const { output, tokens } = protectMathExpressions(str);
+  const cleanedOutput = output.replace(/\\text\{([^{}]*)\}/g, (_, inner) => inner);
   let html;
   if (typeof window !== 'undefined' && window.marked && typeof window.marked.parseInline === 'function') {
-    html = window.marked.parseInline(output, { gfm: true });
+    html = window.marked.parseInline(cleanedOutput, { gfm: true });
   } else {
-    html = fallbackInlineMarkdown(output);
+    html = fallbackInlineMarkdown(cleanedOutput);
   }
   html = sanitizeRenderedHtml(html);
   return restoreMathExpressions(html, tokens);

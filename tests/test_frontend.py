@@ -193,6 +193,14 @@ vm.runInContext(`
   if (!parsed.options || parsed.options.length !== 2 || !parsed.options[0].includes('\\\\frac{\\\\nu}{\\\\nu}') || !parsed.options[1].includes('\\\\times')) {
     throw new Error('Expected broken control chars in options to be repaired: ' + JSON.stringify(parsed.options));
   }
+  const bareInline = renderInlineMarkdownHtml('Have \\\\text{₹}800 and $\\\\text{ m s}^{-1}$');
+  if (!bareInline.includes('₹800') || bareInline.includes('\\\\text{₹}')) {
+    throw new Error('Expected bare \\\\text{...} to unwrap outside math: ' + JSON.stringify(bareInline));
+  }
+  const bareBlock = renderMarkdownHtml('Save \\\\text{₹}250 monthly');
+  if (!bareBlock.includes('₹250') || bareBlock.includes('\\\\text{₹}')) {
+    throw new Error('Expected bare \\\\text{...} in block markdown to unwrap: ' + JSON.stringify(bareBlock));
+  }
 `, context);
 """
         proc = subprocess.run(

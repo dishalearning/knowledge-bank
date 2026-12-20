@@ -80,9 +80,64 @@
 
     .question-stem {
       margin: 0 0 4px;
-      white-space: pre-line;
       orphans: 2;
       widows: 2;
+    }
+
+    .question-stem > p {
+      margin: 0 0 4px;
+    }
+
+    .question-stem > .q-num + p,
+    .answer-key-item > strong:first-child + p {
+      display: inline;
+    }
+
+    .answer-key-item > p {
+      margin: 0 0 4px;
+    }
+
+    .question-stem img:not(.math-inline):not(.math-display),
+    .answer-key-item img:not(.math-inline):not(.math-display) {
+      display: block;
+      max-width: 100%;
+      max-height: 75mm;
+      height: auto;
+      margin: 6px 0;
+    }
+
+    .math-inline {
+      display: inline-block;
+    }
+
+    .math-block {
+      display: block;
+      text-align: center;
+      margin: 5px 0;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
+    .math-display {
+      display: inline-block;
+    }
+
+    .math-fallback {
+      font-family: monospace;
+      font-size: 9pt;
+    }
+
+    .sheet table {
+      border-collapse: collapse;
+      margin: 6px 0;
+      font-size: 9.2pt;
+    }
+
+    .sheet th,
+    .sheet td {
+      border: 1px solid #cccccc;
+      padding: 3px 6px;
+      text-align: left;
     }
 
     .q-num {
@@ -182,13 +237,13 @@
     <ol class="question-list">
       {% for q in questions %}
         <li class="question-item q-type-{{ q.type }}">
-          <p class="question-stem"><span class="q-num">{{ loop.index }}.</span>{{ q.question }}</p>
+          <div class="question-stem"><span class="q-num">{{ loop.index }}.</span>{{ q.question_html | safe }}</div>
 
-          {% if q.options %}
+          {% if q.options_html %}
             <ul class="options {% if q.option_cols == 1 %}cols-1{% elif q.option_cols == 4 %}cols-4{% endif %}">
-              {% for opt in q.options %}
+              {% for opt_html in q.options_html %}
                 <li class="option-item">
-                  <span class="opt-label">({{ option_letters[loop.index0] if loop.index0 < option_letters|length else loop.index }})</span>{{ opt }}
+                  <span class="opt-label">({{ option_letters[loop.index0] if loop.index0 < option_letters|length else loop.index }})</span>{{ opt_html | safe }}
                 </li>
               {% endfor %}
             </ul>
@@ -205,7 +260,7 @@
         <div class="answer-key-grid">
           {% for q in questions %}
             <div class="answer-key-item {% if q.answer | length > 80 %}full-width{% endif %}">
-              <strong>{{ loop.index }}.</strong> {{ q.answer }}
+              <strong>{{ loop.index }}.</strong> {{ q.answer_html | safe }}
             </div>
           {% endfor %}
         </div>
