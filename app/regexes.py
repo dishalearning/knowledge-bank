@@ -20,11 +20,13 @@ def figure_placeholder_line_re(placeholder: str) -> re.Pattern[str]:
 # ---------------------------------------------------------------------------
 
 LATEX_N_CMD_PATTERN = (
-    r"(?:u|eq|e|abla|otin|i|ot|sim|mid|parallel|cong|less|gtr|leq|geq|"
+    r"(?:u|eq|eg|e|abla|otin|olimits|i|ot|sim|mid|parallel|cong|less|gtr|leq|geq|"
     r"vdash|vDash|leftarrow|rightarrow|Leftarrow|Rightarrow|leftrightarrow|"
     r"Leftrightarrow|atural|ewline)(?![A-Za-z])"
 )
 LATEX_N_CMD_RE = re.compile(r"\n(?=" + LATEX_N_CMD_PATTERN + r")")
+ESCAPED_NEWLINE_RE = re.compile(r"\\n(?!" + LATEX_N_CMD_PATTERN + r")")
+UNICODE_ESCAPE_RE = re.compile(r"\\u([0-9a-fA-F]{4})")
 LATEX_T_GLOBAL_RE = re.compile(
     r"\t(?=(?:ext|imes|heta|au|frac|riangle|herefore|extstyle)(?![A-Za-z]))"
 )

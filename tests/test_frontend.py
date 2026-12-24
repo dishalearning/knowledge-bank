@@ -201,6 +201,24 @@ vm.runInContext(`
   if (!bareBlock.includes('₹250') || bareBlock.includes('\\\\text{₹}')) {
     throw new Error('Expected bare \\\\text{...} in block markdown to unwrap: ' + JSON.stringify(bareBlock));
   }
+  const fixedSpacingSup = normalizeKatexExpr('60\\\\;^{\\\\circ}\\\\text{C}');
+  if (fixedSpacingSup !== '60\\\\;{}^{\\\\circ}\\\\text{C}') {
+    throw new Error('Expected spacing before superscript to insert empty base {}: ' + JSON.stringify(fixedSpacingSup));
+  }
+  const fixedTextMu = normalizeKatexExpr('20 \\\\text{ \\\\mu m}');
+  if (fixedTextMu !== '20 \\\\text{ }\\\\mu\\\\text{m}') {
+    throw new Error('Expected \\\\mu inside \\\\text{} to move to math mode: ' + JSON.stringify(fixedTextMu));
+  }
+  const fixedRupee = normalizeKatexExpr('\\\\rupee 500 + \\\\text{\\\\rupee}200');
+  if (fixedRupee !== '\\\\text{₹}500 + \\\\text{₹}200') {
+    throw new Error('Expected \\\\rupee to normalize to \\\\text{₹}: ' + JSON.stringify(fixedRupee));
+  }
+  const repairedEscapes = repairBrokenLatexControlChars(
+    'Salary $\\\\text{\\\\u20b9}5,00,000$\\\\n\\\\nAnalyze $t_n$ and $\\\\nu \\\\neq 0$'
+  );
+  if (repairedEscapes !== 'Salary $\\\\text{₹}5,00,000$\\n\\nAnalyze $t_n$ and $\\\\nu \\\\neq 0$') {
+    throw new Error('Expected \\\\u20b9 and literal \\\\n repair: ' + JSON.stringify(repairedEscapes));
+  }
 `, context);
 """
         proc = subprocess.run(

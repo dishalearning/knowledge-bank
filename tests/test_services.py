@@ -409,6 +409,7 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
             "Find speed ($v$), frequency ($\nu$), and wavelength ($\r{l}ambda$):\n"
             "A. $v = \x0crac{\nu}{\x08eta}$ at $340\text{ m s}^{-1}$ and $\nu_0$\n"
             "B. $v = \nu \times \rho$\n"
+            "Salary $\\text{\\u20b9}5,00,000$ per year.\\n\\nNext line $\\nu \\neq 0$.\n"
             "Note: keep normal\nline breaks and \\lambda untouched."
         )
         repaired = repair_latex_control_chars(corrupted)
@@ -418,6 +419,8 @@ class QuestionsServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn(r"\text{ m s}^{-1}", repaired)
         self.assertIn(r"$\nu_0$", repaired)
         self.assertIn(r"\times \rho", repaired)
+        self.assertIn(r"$\text{₹}5,00,000$", repaired)
+        self.assertIn("per year.\n\nNext line $\\nu \\neq 0$.", repaired)
         self.assertIn("keep normal\nline breaks", repaired)
 
     def test_upload_image_and_get_url_returns_unsigned_url(self):
