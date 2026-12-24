@@ -3,6 +3,7 @@ import re
 from app.regexes import (
     BACKSPACE_CMD_RE,
     CARRIAGE_RETURN_CMD_RE,
+    ESCAPED_NEWLINE_RE,
     FIG_ALIAS_RE,
     FORM_FEED_CMD_RE,
     INLINE_OR_DISPLAY_MATH_RE,
@@ -10,7 +11,15 @@ from app.regexes import (
     LATEX_T_ANY_RE,
     LATEX_T_GLOBAL_RE,
     MD_ANY_IMAGE_RE,
+    UNICODE_ESCAPE_RE,
 )
+
+
+def _decode_unicode_escape(match: re.Match[str]) -> str:
+    cp = int(match.group(1), 16)
+    if cp < 0x20 or 0xD800 <= cp <= 0xDFFF:
+        return match.group(0)
+    return chr(cp)
 
 
 def _repair_math_span(match: re.Match[str]) -> str:
@@ -21,11 +30,17 @@ def _repair_math_span(match: re.Match[str]) -> str:
 
 
 def repair_latex_control_chars(text: str | None) -> str:
-    """Repair ASCII control characters caused by unescaped LaTeX backslashes in JSON."""
+    """Repair ASCII control characters and literal escapes caused by unescaped/double-escaped JSON strings."""
     if not text:
         return "" if text is None else text
 
     cleaned = text.replace("\x00", "").replace("\r\n", "\n")
+
+    # Decode literal JSON \uXXXX escapes (e.g. \u20b9 -> ₹) before KaTeX/ziamath sees \u as a breve accent.
+    cleaned = UNICODE_ESCAPE_RE.sub(_decode_unicode_escape, cleaned)
+
+    # Convert literal double-escaped \n (e.g. \nFour, \nA.) into real newlines while preserving LaTeX \nu, \neq, etc.
+    cleaned = ESCAPED_NEWLINE_RE.sub("\n", cleaned)
 
     # \f (\x0c) -> \frac, \forall, etc.
     cleaned = FORM_FEED_CMD_RE.sub(r"\\f", cleaned).replace("\x0c", "")
